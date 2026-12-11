@@ -35,6 +35,10 @@
 #include "rhi_pcache_file.h"
 #include "../include/openpete_thread_roles.h"
 
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
+
 /* Acquire budget, and the back-off after one expiry.
  *
  * The budget has two bounds. It must stay well under the pacer's slip
@@ -145,9 +149,80 @@ const char *rhi_env(const char *name)
     return fn ? fn(name) : getenv(name);
 }
 
+#if defined(__APPLE__)
+/* Where a Vulkan loader (or MoltenVK on its own) is looked for on macOS when
+ * the default dyld search finds none. One bundled beside the executable
+ * comes first; then Homebrew on Apple Silicon (/opt/homebrew), which dyld
+ * does not search for a bare library name, then Homebrew on Intel and the
+ * LunarG SDK's system-wide install (/usr/local). */
+static const char *const k_apple_vk_paths[] = {
+    "@executable_path/libvulkan.1.dylib",
+    "@executable_path/../Frameworks/libvulkan.1.dylib",
+    "/opt/homebrew/lib/libvulkan.1.dylib",
+    "/usr/local/lib/libvulkan.1.dylib",
+    "@executable_path/libMoltenVK.dylib",
+    "@executable_path/../Frameworks/libMoltenVK.dylib",
+    "/opt/homebrew/lib/libMoltenVK.dylib",
+    "/usr/local/lib/libMoltenVK.dylib",
+};
+
+/** @brief Return the first Vulkan library in k_apple_vk_paths that dlopen loads, or NULL.
+ * @param handle Receives the dlopen handle when non-NULL; otherwise the
+ *               library is closed again. */
+static const char *apple_vk_library(void **handle)
+{
+    for (size_t i = 0; i < sizeof k_apple_vk_paths / sizeof k_apple_vk_paths[0]; i++) {
+        void *h = dlopen(k_apple_vk_paths[i], RTLD_NOW | RTLD_LOCAL);
+        if (!h) continue;
+        if (handle) *handle = h; else dlclose(h);
+        return k_apple_vk_paths[i];
+    }
+    return NULL;
+}
+
+/** @brief Load the Vulkan loader through volk, falling back to k_apple_vk_paths.
+ * @return VK_SUCCESS when a loader was found. */
+static VkResult rhi_volk_initialize(void)
+{
+    /* The library SDL was pointed at (rhi_loader_env_prepare, or the user's
+     * SDL_VULKAN_LIBRARY) comes first, so the surface SDL creates and the
+     * instance volk drives belong to the same loader. */
+    void *h = NULL;
+    const char *path = SDL_GetHint(SDL_HINT_VULKAN_LIBRARY);
+    if (path && *path) h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!h) {
+        if (volkInitialize() == VK_SUCCESS) return VK_SUCCESS;
+        path = apple_vk_library(&h);
+    }
+    if (!h) return VK_ERROR_INITIALIZATION_FAILED;
+    PFN_vkGetInstanceProcAddr gipa =
+        (PFN_vkGetInstanceProcAddr)dlsym(h, "vkGetInstanceProcAddr");
+    if (!gipa) { dlclose(h); return VK_ERROR_INITIALIZATION_FAILED; }
+    RHI_LOG("Vulkan loader: %s\n", path);
+    volkInitializeCustom(gipa);   /* h stays open for the process lifetime */
+    return VK_SUCCESS;
+}
+#else
+static VkResult rhi_volk_initialize(void) { return volkInitialize(); }
+#endif
+
 void rhi_loader_env_prepare(const char *(*user_value)(const char *name))
 {
-#ifdef _WIN32
+#if defined(__APPLE__)
+    /* SDL loads its own copy of the loader when it creates an
+     * SDL_WINDOW_VULKAN window, with the same dyld search volk uses. Point it
+     * at the library found here unless the user named one already. */
+    (void)user_value;
+    if (!getenv("SDL_VULKAN_LIBRARY") && !SDL_GetHint(SDL_HINT_VULKAN_LIBRARY)) {
+        void *probe = dlopen("libvulkan.1.dylib", RTLD_NOW | RTLD_LOCAL);
+        if (probe) {
+            dlclose(probe);
+        } else {
+            const char *path = apple_vk_library(NULL);
+            if (path) SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, path);
+        }
+    }
+#elif defined(_WIN32)
     static const char kVar[] = "DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1";
     if (getenv(kVar)) return;   /* the process environment wins, 0 included */
     const char *v = user_value ? user_value(kVar) : NULL;
@@ -1379,16 +1454,37 @@ static bool create_instance(rhi_device *dev, const char *app_name)
     bool want_validation = want_validation_layer();
     s_validation_on = want_validation;
 
+    /* A non-conformant implementation (MoltenVK on macOS) is listed by the
+     * loader only to an instance that enables VK_KHR_portability_enumeration
+     * and sets the matching create flag; without them vkCreateInstance fails
+     * with VK_ERROR_INCOMPATIBLE_DRIVER. Enabled whenever the loader offers
+     * it, which changes nothing on a machine with conformant drivers only. */
+    bool want_portability = false;
+    {
+        uint32_t n = 0;
+        vkEnumerateInstanceExtensionProperties(NULL, &n, NULL);
+        VkExtensionProperties *props = n ? calloc(n, sizeof(*props)) : NULL;
+        if (props) {
+            vkEnumerateInstanceExtensionProperties(NULL, &n, props);
+            for (uint32_t i = 0; i < n && !want_portability; i++)
+                if (strcmp(props[i].extensionName, "VK_KHR_portability_enumeration") == 0)
+                    want_portability = true;
+            free(props);
+        }
+    }
+
     /* Copy SDL's required extensions (none when headless), optionally append
-     * debug utils. The list always has room for the debug utils slot. */
-    uint32_t ext_n = sdl_n + (want_validation ? 1u : 0u);
-    const char **exts = calloc((size_t)sdl_n + 1u, sizeof(*exts));
+     * debug utils and portability enumeration. The list always has room for
+     * both slots. */
+    const char **exts = calloc((size_t)sdl_n + 2u, sizeof(*exts));
     if (!exts) {
-        RHI_LOG("out of memory for %u instance extension names\n", ext_n);
+        RHI_LOG("out of memory for %u instance extension names\n", sdl_n + 2u);
         return false;
     }
-    for (Uint32 i = 0; i < sdl_n; i++) exts[i] = sdl_ext[i];
-    if (want_validation) exts[sdl_n] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    uint32_t ext_n = 0;
+    for (Uint32 i = 0; i < sdl_n; i++) exts[ext_n++] = sdl_ext[i];
+    if (want_validation) exts[ext_n++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+    if (want_portability) exts[ext_n++] = "VK_KHR_portability_enumeration";
 
     const char *layers[] = { "VK_LAYER_KHRONOS_validation" };
 
@@ -1402,6 +1498,8 @@ static bool create_instance(rhi_device *dev, const char *app_name)
     };
     VkInstanceCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        /* VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR */
+        .flags = want_portability ? 0x00000001u : 0u,
         .pApplicationInfo = &app,
         .enabledExtensionCount = ext_n,
         .ppEnabledExtensionNames = exts,
@@ -2035,6 +2133,10 @@ static bool pick_physical_and_device(rhi_device *dev)
         vkEnumerateDeviceExtensionProperties(dev->phys, NULL, &dev_ext_n, dev_avail);
     const bool have_present_id = ext_offered(dev_avail, dev_ext_n, "VK_KHR_present_id");
     const bool have_present_wait = ext_offered(dev_avail, dev_ext_n, "VK_KHR_present_wait");
+    /* A device that offers VK_KHR_portability_subset (MoltenVK) must have it
+     * enabled: the spec requires it of any portability implementation. */
+    const bool have_portability_subset =
+        ext_offered(dev_avail, dev_ext_n, "VK_KHR_portability_subset");
 
     /* OFF unless asked for, because enabling it is NOT free: chaining a
      * present id onto every present measured 34.5 / 31.0 / 33.4 late ticks per
@@ -2068,10 +2170,11 @@ static bool pick_physical_and_device(rhi_device *dev)
                               have_present_id && have_present_wait;
     /* Swapchain first, the present-timing pair after it, then the pipeline
      * extensions; a headless device takes only the last. */
-    const char *dev_ext[7] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+    const char *dev_ext[8] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME,
                                "VK_KHR_present_id", "VK_KHR_present_wait" };
     uint32_t ext_n = dev->headless ? 0u : (dev->has_present_timing ? 3u : 1u);
     ext_n += pipeline_exts_select(dev, dev_avail, dev_ext_n, dev_ext + ext_n);
+    if (have_portability_subset) dev_ext[ext_n++] = "VK_KHR_portability_subset";
     free(dev_avail);
     VkPhysicalDevicePresentWaitFeaturesKHR feat_wait = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
@@ -4548,7 +4651,7 @@ static rhi_device *rhi_create_impl(struct SDL_Window *window, const char *app_na
 
     /* Dynamically load the Vulkan loader (libvulkan.so.1 / vulkan-1.dll);
      * no loader import library is linked on any platform. */
-    if (volkInitialize() != VK_SUCCESS) {
+    if (rhi_volk_initialize() != VK_SUCCESS) {
         RHI_LOG("volkInitialize failed - no Vulkan loader found\n");
         create_error_set("No Vulkan loader was found (libvulkan / vulkan-1.dll).");
         free(dev);
