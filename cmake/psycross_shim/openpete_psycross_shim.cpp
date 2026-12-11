@@ -55,14 +55,8 @@ void           PsyX_Pad_GetLastP1Analog(unsigned char axes[4]) { neutral_pad(nul
 int            PsyX_Pad_P1Ready(void) { return 0; }
 
 /* ---- CD ----------------------------------------------------------------
- * TODO stage 2: openpete serves disc bytes through SetMemRead (its disc
- * cache, CHD and BIN/CUE images). The public CDFS reads from a memory
- * image or a file, so until this is wired the disc does not load. */
-
-static PsyX_CDFS_MemReadFn      s_cdfs_read;
-static PsyX_CDFS_ReadObserverFn s_cdfs_observer;
-void PsyX_CDFS_SetMemRead(PsyX_CDFS_MemReadFn fn) { s_cdfs_read = fn; }
-void PsyX_CDFS_SetReadObserver(PsyX_CDFS_ReadObserverFn fn) { s_cdfs_observer = fn; }
+ * PsyX_CDFS_SetMemRead / SetReadObserver are real, in the libcd.c overlay
+ * (cmake/psycross_shim/third_party/PsyCross/src/psx/libcd.c). */
 
 int g_cdXaStartLBA = 0;
 int g_cdXaStartVBL = 0;
@@ -329,5 +323,44 @@ int       PsyX_SPUFeed_Simulated(void) { return 0; }
 void      PsyX_SPUFeed_SimRunTo(long long now_ns) { (void)now_ns; }
 long long PsyX_SPUFeed_WakePeriodNs(void) { return 5000000; }   /* the consumer's wake: 5 ms */
 double    PsyX_SPUFeed_SimProducerDelay(long long now_ns) { (void)now_ns; return 0.0; }
+
+/* ---- host hooks PsyCross calls --------------------------------------
+ * The public PsyCross comes from a Silent Hill port, whose PC layer supplies
+ * these: replacement ("modern") meshes and a fast-forward flag. openpete has
+ * neither, so: no modern meshes, and the modern shaders are the standard
+ * ones, compiled from the same sources PsyCross passes in (PsyCross builds
+ * four programs from them at start-up, so they must be real). */
+
+int g_PcFastForward = 0;
+
+unsigned int GR_Shader_Compile(const char* source);   /* PsyX_render.h, C linkage */
+
+static const char* s_modern_src[4];
+
+void Pc_ModernShader_Initialise(const char* s4, const char* s8, const char* s16, const char* s32)
+{
+	s_modern_src[0] = s4;
+	s_modern_src[1] = s8;
+	s_modern_src[2] = s16;
+	s_modern_src[3] = s32;
+}
+
+/* TexFormat: 0 = 4-bit, 1 = 8-bit, 2 = 16-bit, 3 = 32-bit RGBA. */
+unsigned int Pc_ModernShader_Get(int texFormat)
+{
+	if (texFormat < 0 || texFormat > 3 || !s_modern_src[texFormat])
+		return 0;
+	return GR_Shader_Compile(s_modern_src[texFormat]);
+}
+
+void Pc_ModernVertex_Upload(const void* vertices, int count) { (void)vertices; (void)count; }
+
+/* 0: no modern mesh for this handle, so PsyCross draws nothing extra. */
+int  Pc_ModernMesh_PrepareDraw(unsigned int handle, void* binding)
+{
+	(void)handle; (void)binding;
+	return 0;
+}
+void Pc_ModernMesh_ApplyLighting(unsigned int handle, unsigned int shader) { (void)handle; (void)shader; }
 
 } /* extern "C" */

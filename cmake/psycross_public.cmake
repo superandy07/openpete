@@ -73,6 +73,16 @@ if(NOT WIN32)
         PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
 endif()
 
+# libapi.c defines the PSYQ SDK's open/read/write/close/lseek/ioctl/rename.
+# In a statically linked executable those replace the C library's, so the
+# first write(2, ...) openpete's logger makes lands in the PSYQ stub and
+# hangs. openpete never calls the PSYQ versions by these names: rename them
+# within libapi.c (its own header's declarations are renamed with them).
+set_property(SOURCE ${_pc}/src/psx/libapi.c APPEND PROPERTY COMPILE_DEFINITIONS
+    open=psyx_psyq_open read=psyx_psyq_read write=psyx_psyq_write
+    close=psyx_psyq_close lseek=psyx_psyq_lseek ioctl=psyx_psyq_ioctl
+    rename=psyx_psyq_rename)
+
 # PsyCross's SPU includes <AL/alext.h> and <AL/efx.h>: OpenAL Soft's
 # headers, which Apple's OpenAL.framework does not have. On macOS look past
 # the framework to Homebrew's openal-soft (keg-only; the macos-arm64 preset
