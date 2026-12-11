@@ -58,7 +58,7 @@
     },
     {
       "name": "macos-arm64",
-      "displayName": "macOS Apple Silicon (arm64; not yet validated on hardware)",
+      "displayName": "macOS Apple Silicon (arm64; renderer validated on M1 Max, game not yet)",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/macos-arm64",
       "cacheVariables": {

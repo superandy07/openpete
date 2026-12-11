@@ -1,5 +1,6 @@
-# macos-arm64: native Apple Silicon build (M1/M2 and later). Not yet
-# validated on hardware. CMAKE_OSX_ARCHITECTURES, the deployment target and
+# macos-arm64: native Apple Silicon build (M1/M2 and later). The renderer's
+# smoke test (rhi_smoketest) runs on an M1 Max; a game build is not yet
+# validated. CMAKE_OSX_ARCHITECTURES, the deployment target and
 # the Homebrew prefixes stay in CMakePresets.json: they must be set before
 # project() runs the compiler checks, and this file is included at the end
 # of project().

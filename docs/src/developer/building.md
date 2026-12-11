@@ -222,21 +222,67 @@ video backends with
 
 ### macOS
 ```bash
-brew install cmake ninja python pkg-config glslang spirv-tools openal-soft ffmpeg \
+brew install cmake ninja python pkg-config glslang spirv-tools ffmpeg \
     vulkan-loader molten-vk
 ```
 
-`macos-arm64` builds natively for Apple Silicon (M1/M2 and later); it has
-not yet been validated on hardware. It links each game statically
-(`games/<game>/openpete-<tag>`), since the shared module loader looks for a
-`.so` and CMake names a macOS shared library `.dylib`. Set
-`OPENPETE_NO_COMMITS=1` unless the clone's hooks are armed; the fence
-targets refuse an unarmed clone.
+OpenAL comes from macOS's own `OpenAL.framework`, which `find_package(OpenAL)`
+finds without a Homebrew package.
+
+`macos-arm64` builds natively for Apple Silicon (M1/M2 and later). It links
+each game statically (`games/<game>/openpete-<tag>`), since the shared
+module loader looks for a `.so` and CMake names a macOS shared library
+`.dylib`. Set `OPENPETE_NO_COMMITS=1` unless the clone's hooks are armed;
+the fence targets refuse an unarmed clone.
 
 ```bash
 OPENPETE_NO_COMMITS=1 cmake --preset macos-arm64 -DOPENPETE_GAMES=
 OPENPETE_NO_COMMITS=1 cmake --build build/macos-arm64
 ```
+
+Without the PsyCross submodule, only the renderer builds. Its smoke test
+needs neither PsyCross nor a game, and has run natively on an M1 Max
+(MoltenVK 1.4.2, 60 Hz):
+
+```bash
+OPENPETE_NO_COMMITS=1 cmake --preset macos-arm64 -DOPENPETE_GAMES= \
+    -DOPENPETE_BUILD_PSYCROSS=OFF -DOPENPETE_BUILD_TESTS=OFF
+cmake --build build/macos-arm64 --target rhi_smoketest
+./build/macos-arm64/core/rhi/rhi_smoketest
+```
+
+#### Homebrew on Apple Silicon
+
+Use the Apple Silicon Homebrew, in `/opt/homebrew`. `brew config` shows
+`HOMEBREW_PREFIX: /opt/homebrew` and a `macOS:` line ending in `arm64`.
+
+An Intel Homebrew in `/usr/local`, often carried over from an Intel Mac by
+Migration Assistant, runs under Rosetta and builds x86_64 libraries from
+source. Install the Apple Silicon one beside it: in a native Terminal the
+installer from https://brew.sh puts it in `/opt/homebrew`. Then put
+`/opt/homebrew/bin` first on the `PATH` (`brew shellenv`, as the installer
+says), so `which brew` prints `/opt/homebrew/bin/brew`.
+
+The Intel copy still interferes. Apple's compiler searches
+`/usr/local/include` by default, so headers there leak into an arm64 build.
+An Intel `sdl3` (a dependency of `ffmpeg`) clashes with the bundled SDL:
+
+```text
+SDL.c: error: 'SDL_compile_time_assert_SDL_BUILD_MICRO_VERSION' declared as an array with a negative size
+/usr/local/include/SDL3/SDL_stdinc.h: note: expanded from macro 'SDL_COMPILE_TIME_ASSERT'
+```
+
+Unlink it, which removes only its links in `/usr/local` (`brew link`
+restores them), then delete the build directory, whose precompiled header
+holds the mixed headers, and configure again:
+
+```bash
+/usr/local/bin/brew unlink sdl3 sdl2-compat
+rm -rf build/macos-arm64
+```
+
+Any other error that names a `/usr/local/include/...` path is the same
+clash; unlink that package the same way.
 
 The renderer runs on MoltenVK. The instance enables
 `VK_KHR_portability_enumeration` and the device `VK_KHR_portability_subset`
@@ -245,7 +291,9 @@ default search, `core/rhi/rhi_vulkan.c` tries one beside the executable,
 then Homebrew's `/opt/homebrew/lib`, then `/usr/local/lib` (Intel Homebrew
 and the LunarG SDK), loader before bare MoltenVK, and points SDL's
 `SDL_VULKAN_LIBRARY` hint at the same file. A user-set
-`SDL_VULKAN_LIBRARY` wins.
+`SDL_VULKAN_LIBRARY` wins. With Homebrew's `vulkan-loader` the run logs
+`[rhi/vk] Vulkan loader: /opt/homebrew/lib/libvulkan.1.dylib`: dyld does not
+search `/opt/homebrew/lib` for a bare library name.
 
 `macos-universal` is an unvalidated placeholder preset.
 
