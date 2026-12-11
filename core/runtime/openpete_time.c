@@ -430,8 +430,10 @@ static void sleep_until_posix(op_time_t deadline_ns) {
     struct timespec ts;
     ts.tv_sec  = (time_t)(deadline_ns / OP_NS_PER_SEC);
     ts.tv_nsec = (long)(deadline_ns % OP_NS_PER_SEC);
-#  if defined(CLOCK_MONOTONIC)
-    /* TIMER_ABSTIME: target an absolute deadline. Restart on EINTR. */
+#  if defined(CLOCK_MONOTONIC) && defined(TIMER_ABSTIME)
+    /* TIMER_ABSTIME: target an absolute deadline. Restart on EINTR.
+     * macOS has CLOCK_MONOTONIC but no clock_nanosleep, so it takes the
+     * relative fallback below. */
     int rc;
     do {
         rc = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);

@@ -53,6 +53,31 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* FFmpeg 5.1 (libavutil 57.24) brought AVChannelLayout, and FFmpeg 7
+ * removed the channels/channel_layout fields and swr_alloc_set_opts it
+ * replaced; FFmpeg 7.1 (libavcodec 61.13) brought
+ * avcodec_get_supported_config, and FFmpeg 8 removed AVCodec.sample_fmts.
+ * Homebrew ships the new ones, older distributions the old. */
+#define OP_AV_CH_LAYOUT_API (LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 24, 100))
+#define OP_AV_SUPPORTED_CONFIG_API (LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(61, 13, 100))
+
+/** @brief The encoder's first supported sample format, else planar float.
+ * @param ac The encoder.
+ * @return The format. */
+static enum AVSampleFormat rec_first_sample_fmt(const AVCodec* ac)
+{
+#if OP_AV_SUPPORTED_CONFIG_API
+    const void* cfg = NULL;
+    int n = 0;
+    if (avcodec_get_supported_config(NULL, ac, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &cfg, &n) >= 0 &&
+        cfg && n > 0)
+        return ((const enum AVSampleFormat*)cfg)[0];
+    return AV_SAMPLE_FMT_FLTP;
+#else
+    return ac->sample_fmts ? ac->sample_fmts[0] : AV_SAMPLE_FMT_FLTP;
+#endif
+}
+
 /* PsyCross present-FBO readers (declared in PsyX/PsyX_render.h, but that
  * header pulls in GL - forward-declare here to keep this TU GL-free). All
  * return 0/NULL when there is no present FBO. Pixel rows are bottom-up.
@@ -277,10 +302,13 @@ static int rec_setup_audio(void) {
         return 0;
     }
     g_rec.acodec->sample_rate    = 44100;
+#if OP_AV_CH_LAYOUT_API
+    av_channel_layout_default(&g_rec.acodec->ch_layout, 2);
+#else
     g_rec.acodec->channels       = 2;
     g_rec.acodec->channel_layout = AV_CH_LAYOUT_STEREO;  /* legacy (ffmpeg<5.1) */
-    g_rec.acodec->sample_fmt  = ac->sample_fmts ? ac->sample_fmts[0]
-                                                : AV_SAMPLE_FMT_FLTP;
+#endif
+    g_rec.acodec->sample_fmt  = rec_first_sample_fmt(ac);
     g_rec.acodec->bit_rate    = 160000;
     g_rec.acodec->time_base   = (AVRational){ 1, 44100 };
     if (g_rec.fmt->oformat->flags & AVFMT_GLOBALHEADER)
@@ -294,11 +322,23 @@ static int rec_setup_audio(void) {
     avcodec_parameters_from_context(g_rec.astream->codecpar, g_rec.acodec);
     g_rec.astream->time_base = g_rec.acodec->time_base;
 
-    /* Resampler: captured s16 interleaved stereo @44100 -> encoder fmt.
-     * Legacy swr_alloc_set_opts (ffmpeg < 5.1 lacks the AVChannelLayout API). */
+    /* Resampler: captured s16 interleaved stereo @44100 -> encoder fmt. */
+#if OP_AV_CH_LAYOUT_API
+    {
+        AVChannelLayout stereo;
+        av_channel_layout_default(&stereo, 2);
+        g_rec.swr = NULL;
+        if (swr_alloc_set_opts2(&g_rec.swr,
+                &stereo, g_rec.acodec->sample_fmt, 44100,
+                &stereo, AV_SAMPLE_FMT_S16, 44100, 0, NULL) < 0)
+            g_rec.swr = NULL;
+    }
+#else
+    /* Legacy swr_alloc_set_opts (ffmpeg < 5.1 lacks the AVChannelLayout API). */
     g_rec.swr = swr_alloc_set_opts(NULL,
             AV_CH_LAYOUT_STEREO, g_rec.acodec->sample_fmt, 44100,
             AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_S16, 44100, 0, NULL);
+#endif
     if (!g_rec.swr || swr_init(g_rec.swr) < 0) {
         OPL_WARN_F("record", "audio: resampler init failed; video only");
         return 0;
@@ -314,8 +354,12 @@ static int rec_setup_audio(void) {
     g_rec.aframe->nb_samples     = fsz;
     g_rec.aframe->format         = g_rec.acodec->sample_fmt;
     g_rec.aframe->sample_rate    = 44100;
+#if OP_AV_CH_LAYOUT_API
+    av_channel_layout_default(&g_rec.aframe->ch_layout, 2);
+#else
     g_rec.aframe->channels       = 2;
     g_rec.aframe->channel_layout = AV_CH_LAYOUT_STEREO;
+#endif
     if (av_frame_get_buffer(g_rec.aframe, 0) < 0) {
         OPL_WARN_F("record", "audio: frame buffer alloc failed; video only");
         return 0;
