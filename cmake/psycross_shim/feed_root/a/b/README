@@ -1,0 +1,6 @@
+core/host/audio_feed_report.c includes
+"../../third_party/PsyCross/src/audio/PsyX_SPUFeed.h", a private PsyCross
+header. cmake/psycross_public.cmake puts this folder (feed_root/a/b) on its
+include path, so that relative name resolves to
+feed_root/third_party/PsyCross/src/audio/PsyX_SPUFeed.h, without changing
+openpete's source.

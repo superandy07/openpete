@@ -1,0 +1,333 @@
+/* openpete_psycross_shim.cpp - definitions for openpete_psycross_ext.h and
+ * the stand-in PsyX_SPUFeed.h.
+ *
+ * Stage 1 of building openpete on the public PsyCross: everything links.
+ * Most of these are placeholders: they do nothing and answer "nothing
+ * there", which openpete's callers already handle (a savestate without SPU
+ * state, a capture that is not active, no present FBO to read back). The
+ * comment on each group says what stays missing until it is written for
+ * real; PsyX_Sys_HandleEvent is real and lives in the PsyX_main.cpp overlay.
+ */
+#include "PsyX/PsyX_public.h"
+#include "openpete_psycross_ext.h"
+#include "../feed_root/third_party/PsyCross/src/audio/PsyX_SPUFeed.h"
+
+#include <string.h>
+
+extern "C" {
+
+/* ---- system ----------------------------------------------------------- */
+
+int   g_psyx_null_gpu = 0;              /* TODO stage 2: honour it in PsyX_Initialise */
+int   g_psyx_present_native_raster = 0;
+float g_psyx_render_aspect_factor = 1.0f;
+
+/* TODO stage 2: the public raster always dithers what asks for it. */
+void PsyX_SetDithering(int enable) { (void)enable; }
+
+/* ---- pad ---------------------------------------------------------------
+ * TODO stage 2: openpete drives player 1 through the override channel
+ * (recorded input, run-ahead, input lock) and decodes pads itself. Until
+ * the pad code honours these, PsyCross reads the keyboard and gamepads
+ * directly, and openpete's decode sees a neutral pad. */
+
+unsigned short g_PsyX_Pad_InputOverride = 0xFFFF;
+unsigned char  g_PsyX_Pad_AnalogOverride[4] = { 128, 128, 128, 128 };
+int            g_PsyX_Pad_OverrideActive = 0;
+unsigned char (*g_PsyX_Pad_StickMap)(int value) = nullptr;
+void (*g_PsyX_Pad_ActuatorRegister)(int slot, unsigned char* table, int len) = nullptr;
+
+static void neutral_pad(unsigned short* bits, unsigned char axes[4])
+{
+	if (bits) *bits = 0xFFFF;                  /* active-low: nothing held */
+	if (axes) memset(axes, 128, 4);
+}
+
+void*          PsyX_Pad_GetGamepad(int slot) { (void)slot; return nullptr; }
+void           PsyX_Pad_DecodeP1(unsigned short* bits, unsigned char axes[4]) { neutral_pad(bits, axes); }
+void           PsyX_Pad_DecodeGamepad(void* gamepad, unsigned short* bits, unsigned char axes[4])
+{
+	(void)gamepad;
+	neutral_pad(bits, axes);
+}
+unsigned short PsyX_Pad_GetLastP1Bits(void) { return 0xFFFF; }
+void           PsyX_Pad_GetLastP1Analog(unsigned char axes[4]) { neutral_pad(nullptr, axes); }
+int            PsyX_Pad_P1Ready(void) { return 0; }
+
+/* ---- CD ----------------------------------------------------------------
+ * TODO stage 2: openpete serves disc bytes through SetMemRead (its disc
+ * cache, CHD and BIN/CUE images). The public CDFS reads from a memory
+ * image or a file, so until this is wired the disc does not load. */
+
+static PsyX_CDFS_MemReadFn      s_cdfs_read;
+static PsyX_CDFS_ReadObserverFn s_cdfs_observer;
+void PsyX_CDFS_SetMemRead(PsyX_CDFS_MemReadFn fn) { s_cdfs_read = fn; }
+void PsyX_CDFS_SetReadObserver(PsyX_CDFS_ReadObserverFn fn) { s_cdfs_observer = fn; }
+
+int g_cdXaStartLBA = 0;
+int g_cdXaStartVBL = 0;
+
+/* The CD command queue's state for savestates: none to save. */
+int  PsyX_CD_QueuePending(void) { return 0; }
+int  PsyX_CD_QueueStateSize(void) { return 0; }
+void PsyX_CD_QueueSnapshot(void* dst) { (void)dst; }
+void PsyX_CD_QueueRestore(const void* src) { (void)src; }
+
+/* ---- XA ----------------------------------------------------------------
+ * TODO stage 3: XA streaming (the games' music and speech). */
+
+void PsyX_XA_Start(int sector, int file, int chan) { (void)sector; (void)file; (void)chan; }
+void PsyX_XA_Stop(void) {}
+int  PsyX_XA_IsActive(void) { return 0; }
+void PsyX_XA_PumpTo(int end_lba, long long head_f, int frames_per_lba)
+{
+	(void)end_lba; (void)head_f; (void)frames_per_lba;
+}
+int  PsyX_XA_GetCurrentSector(void) { return -1; }
+void PsyX_XA_Stats(unsigned long long* sectors, unsigned long long* silence,
+                   unsigned long long* late, unsigned long long* refused,
+                   unsigned long long* reseeks)
+{
+	if (sectors) *sectors = 0;
+	if (silence) *silence = 0;
+	if (late) *late = 0;
+	if (refused) *refused = 0;
+	if (reseeks) *reseeks = 0;
+}
+void PsyX_XA_EndStats(unsigned long long* image_end_pumps, int* max_read_lba, int* image_sectors)
+{
+	if (image_end_pumps) *image_end_pumps = 0;
+	if (max_read_lba) *max_read_lba = -1;
+	if (image_sectors) *image_sectors = 0;
+}
+void PsyX_XA_ForceGain(float linear_gain) { (void)linear_gain; }
+
+/* ---- VRAM and present --------------------------------------------------
+ * TODO stage 2: savestates need the VRAM snapshot; openpete's native
+ * renderer needs the VRAM op and dirty callbacks to mirror VRAM; capture
+ * and screenshots read back the present FBO. A VRAM size of 0 makes a
+ * savestate refuse cleanly rather than save a partial one. */
+
+unsigned int PsyX_VRAM_GetSize(void) { return 0; }
+int  PsyX_VRAM_Snapshot(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
+int  PsyX_VRAM_Restore(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+int  PsyX_VRAM_RestoreDelta(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+
+static const PsyX_VRAMOps* s_vram_ops;
+static void (*s_vram_dirty)(int x, int y, int w, int h);
+void PsyX_SetVRAMOpCallbacks(const PsyX_VRAMOps* ops) { s_vram_ops = ops; }
+void PsyX_SetVRAMDirtyCallback(void (*cb)(int x, int y, int w, int h)) { s_vram_dirty = cb; }
+
+int  GR_GetPresentSceneSize(int* out_w, int* out_h)
+{
+	if (out_w) *out_w = 0;
+	if (out_h) *out_h = 0;
+	return 0;
+}
+int  GR_ReadPresentSceneRGBA(unsigned char* pixels, int w, int h, unsigned int gl_format)
+{
+	(void)pixels; (void)w; (void)h; (void)gl_format;
+	return 0;
+}
+void GR_PresentCroppedToWindow(void) {}
+int  GR_PresentPBO_RingDepth(void) { return 0; }
+int  GR_PresentPBO_Pending(void) { return 0; }
+int  GR_PresentPBO_Submit(unsigned int gl_format, int* out_w, int* out_h)
+{
+	(void)gl_format;
+	if (out_w) *out_w = 0;
+	if (out_h) *out_h = 0;
+	return 0;
+}
+unsigned char* GR_PresentPBO_Map(int* out_w, int* out_h)
+{
+	if (out_w) *out_w = 0;
+	if (out_h) *out_h = 0;
+	return nullptr;
+}
+void GR_PresentPBO_Unmap(void) {}
+
+/* ---- SPU ---------------------------------------------------------------
+ * TODO stage 3: the public SPU plays the games' sound effects through
+ * OpenAL; these are openpete's additions around it: speculation for
+ * run-ahead, savestate of the SPU, the capture tap for recordings, sample
+ * replacement (sfx packs), host buffers for mods and music override. */
+
+int  PsyX_SPUAL_GetVoiceHead(int voice, PsyX_SPUAL_VoiceHead* out)
+{
+	(void)voice;
+	if (out) memset(out, 0, sizeof *out);
+	return 0;
+}
+int  PsyX_SPUAL_GetVoiceEnvelope(int voice, int* keyed_on)
+{
+	(void)voice;
+	if (keyed_on) *keyed_on = 0;
+	return 0;
+}
+void PsyX_SPUAL_TickEnvelope(int samples) { (void)samples; }
+
+static PsyX_SPUAL_SampleOverrideFn s_sample_override;
+void PsyX_SPUAL_SetSampleOverride(PsyX_SPUAL_SampleOverrideFn fn) { s_sample_override = fn; }
+
+const unsigned char* PsyX_SPUAL_MemPtr(unsigned int* size)
+{
+	if (size) *size = 0;
+	return nullptr;
+}
+
+/* Real: the length of the ADPCM sample at adpcm, through the block whose
+ * flags byte (byte 1) carries END (bit 0); all of avail when none does. */
+int  PsyX_SPUAL_SampleByteLength(const unsigned char* adpcm, int avail)
+{
+	if (!adpcm || avail < 16) return 0;
+	int len = 0;
+	while (len + 16 <= avail) {
+		const unsigned char flags = adpcm[len + 1];
+		len += 16;
+		if (flags & 0x01) break;
+	}
+	return len;
+}
+
+/* Real: decode SPU ADPCM, 16-byte blocks of 28 samples each, until a block
+ * flagged END or len runs out. loop_start is the sample index of the last
+ * block flagged LOOP_START (bit 2), loop_len the samples from there to the
+ * end when the END block also flags REPEAT (bit 1), else 0. */
+int  PsyX_SPUAL_DecodeSample(const unsigned char* adpcm, int len, short* out,
+                             int* loop_start, int* loop_len)
+{
+	static const int k_f0[5] = { 0, 60, 115, 98, 122 };
+	static const int k_f1[5] = { 0, 0, -52, -55, -60 };
+	int s1 = 0, s2 = 0, n = 0, ls = 0, repeat = 0;
+	if (loop_start) *loop_start = 0;
+	if (loop_len) *loop_len = 0;
+	if (!adpcm || !out) return 0;
+	for (int off = 0; off + 16 <= len; off += 16) {
+		const unsigned char* b = adpcm + off;
+		int shift = b[0] & 0x0F;
+		int filter = (b[0] >> 4) & 0x07;
+		if (shift > 12) shift = 9;
+		if (filter > 4) filter = 4;
+		const unsigned char flags = b[1];
+		if (flags & 0x04) ls = n;
+		for (int i = 0; i < 28; i++) {
+			int nib = (b[2 + i / 2] >> ((i & 1) * 4)) & 0x0F;
+			int s = (int)(short)(nib << 12) >> shift;
+			s += (s1 * k_f0[filter] + s2 * k_f1[filter] + 32) >> 6;
+			if (s > 32767) s = 32767;
+			if (s < -32768) s = -32768;
+			out[n++] = (short)s;
+			s2 = s1;
+			s1 = s;
+		}
+		if (flags & 0x01) {
+			repeat = (flags & 0x02) != 0;
+			break;
+		}
+	}
+	if (repeat) {
+		if (loop_start) *loop_start = ls;
+		if (loop_len) *loop_len = n - ls;
+	}
+	return n;
+}
+
+void PsyX_SPUAL_Speculate(int on, int commit) { (void)on; (void)commit; }
+void PsyX_SPUAL_StopOrphans(void) {}
+
+/* No SPU state in a savestate yet: a size of 0 saves none and restores none. */
+unsigned int PsyX_SPUAL_StateSize(void) { return 0; }
+int  PsyX_SPUAL_SnapshotState(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
+int  PsyX_SPUAL_RestoreState(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+int  PsyX_SPUAL_RestoreStateEx(const void* src, unsigned int size, int quiet_al)
+{
+	(void)src; (void)size; (void)quiet_al;
+	return -1;
+}
+unsigned int PsyX_SPUAL_MemSize(void) { return 0; }
+int  PsyX_SPUAL_SnapshotMem(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
+int  PsyX_SPUAL_RestoreMem(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+
+void PsyX_SPUAL_SetCapture(int on) { (void)on; }
+int  PsyX_SPUAL_CaptureActive(void) { return 0; }
+int  PsyX_SPUAL_CaptureDrain(short* out, int max_frames) { (void)out; (void)max_frames; return 0; }
+void PsyX_SPUAL_CaptureStats(unsigned long long* produced, unsigned long long* dropped)
+{
+	if (produced) *produced = 0;
+	if (dropped) *dropped = 0;
+}
+void PsyX_SPUAL_CaptureResetStats(void) {}
+void PsyX_SPUAL_CDInputStats(unsigned long long* frames, unsigned long long* starved)
+{
+	if (frames) *frames = 0;
+	if (starved) *starved = 0;
+}
+void PsyX_SPUAL_FeatureStats(unsigned long long* reverb_cycles, unsigned long long* reverb_in,
+                             unsigned long long* noise, unsigned long long* pmon,
+                             unsigned long long* sweep)
+{
+	unsigned long long* p[] = { reverb_cycles, reverb_in, noise, pmon, sweep };
+	for (unsigned long long* q : p) if (q) *q = 0;
+}
+void PsyX_SPUAL_HostStats(unsigned long long* plays, unsigned long long* clip_frames,
+                          unsigned long long* stream_frames)
+{
+	unsigned long long* p[] = { plays, clip_frames, stream_frames };
+	for (unsigned long long* q : p) if (q) *q = 0;
+}
+
+int  PsyX_SPUAL_HostBufferCreate(const short* pcm, int frames, int channels, unsigned int rate)
+{
+	(void)pcm; (void)frames; (void)channels; (void)rate;
+	return -1;
+}
+int  PsyX_SPUAL_HostPlay(int buffer, float gain, int persist)
+{
+	(void)buffer; (void)gain; (void)persist;
+	return -1;
+}
+void PsyX_SPUAL_HostStopAll(void) {}
+void PsyX_SPUAL_HostStreamStart(int channels, unsigned int rate) { (void)channels; (void)rate; }
+void PsyX_SPUAL_HostStreamStop(void) {}
+int  PsyX_SPUAL_HostStreamSpace(void) { return 0; }
+int  PsyX_SPUAL_HostStreamPush(const short* pcm, int frames) { (void)pcm; (void)frames; return 0; }
+void PsyX_SPUAL_HostStreamSetGain(float gain) { (void)gain; }
+
+/* ---- the feed ----------------------------------------------------------
+ * TODO stage 3: the public PsyCross hands its mix straight to OpenAL; the
+ * private feed's pacing, drift correction and diagnostics are absent. */
+
+void PsyX_SPUFeed_GetStats(PsyX_SPUFeed_Stats* out)
+{
+	if (out) memset(out, 0, sizeof *out);   /* device PSYX_SPUFEED_DEV_NONE */
+}
+int  PsyX_SPUFeed_GetEvents(PsyX_SPUFeed_Event* out, int max,
+                            unsigned long long* total, unsigned long long* skipped)
+{
+	(void)out; (void)max;
+	if (total) *total = 0;
+	if (skipped) *skipped = 0;
+	return 0;
+}
+const char* PsyX_SPUFeed_EventName(int kind) { (void)kind; return "?"; }
+
+void      PsyX_SPUFeed_SetNominalRate(double rate) { (void)rate; }
+void      PsyX_SPUFeed_NoteSimSlips(unsigned long long periods) { (void)periods; }
+void      PsyX_SPUFeed_NoteSimLag(double periods) { (void)periods; }
+void      PsyX_SPUFeed_SetHold(int on) { (void)on; }
+void      PsyX_SPUFeed_SetTap(const char* path) { (void)path; }
+void      PsyX_SPUFeed_SetTone(double hz) { (void)hz; }
+void      PsyX_SPUFeed_Simulate(double drift, unsigned int seed, double start_stall)
+{
+	(void)drift; (void)seed; (void)start_stall;
+}
+void      PsyX_SPUFeed_SetPhase(int phase, const char* name, int tag) { (void)phase; (void)name; (void)tag; }
+void      PsyX_SPUFeed_SetLog(const char* path) { (void)path; }
+void      PsyX_SPUFeed_Consume(void) {}
+int       PsyX_SPUFeed_Simulated(void) { return 0; }
+void      PsyX_SPUFeed_SimRunTo(long long now_ns) { (void)now_ns; }
+long long PsyX_SPUFeed_WakePeriodNs(void) { return 5000000; }   /* the consumer's wake: 5 ms */
+double    PsyX_SPUFeed_SimProducerDelay(long long now_ns) { (void)now_ns; return 0.0; }
+
+} /* extern "C" */

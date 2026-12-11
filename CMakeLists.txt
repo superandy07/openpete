@@ -122,7 +122,8 @@ endif()
 # fall through to the abort-on-call weak stubs in psyq_stubs.c).
 option(OPENPETE_BUILD_PSYCROSS "Build third_party/PsyCross as a static lib" ON)
 if(OPENPETE_BUILD_PSYCROSS)
-    add_subdirectory(third_party/PsyCross)
+    # psycross-shim branch: the public PsyCross, built against SDL3.
+    include(cmake/psycross_public.cmake)
     # PsyCross walks guest-RAM primitives and ordering tables through
     # type-punned pointers, like the runtime (core/CMakeLists.txt).
     target_compile_options(psycross_static PRIVATE -fno-strict-aliasing)
@@ -3533,6 +3534,10 @@ function(openpete_collect_project_targets dir out_var)
             openpete_collect_project_targets("${_sub}" _found)
         endif()
     endforeach()
+    # psycross-shim branch: psycross_static is defined from
+    # cmake/psycross_public.cmake in this directory, but it is third-party
+    # code and keeps its own flags, like the add_subdirectory build it replaces.
+    list(REMOVE_ITEM _found psycross_static)
     set(${out_var} ${_found} PARENT_SCOPE)
 endfunction()
 

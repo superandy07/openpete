@@ -763,6 +763,17 @@ if(TARGET psycross_static)
     target_include_directories(openpete_core PUBLIC
         ${CMAKE_SOURCE_DIR}/third_party/PsyCross/include
         ${CMAKE_SOURCE_DIR}/third_party/PsyCross/include/psx)
+    # psycross-shim branch: the shim's PsyX/PsyX_public.h must come ahead of
+    # PsyCross's own (cmake/psycross_public.cmake).
+    if(OPENPETE_PSYCROSS_SHIM_INCLUDE)
+        target_include_directories(openpete_core BEFORE PUBLIC
+            ${OPENPETE_PSYCROSS_SHIM_INCLUDE})
+        # The private PsyCross declared its additions across several headers
+        # (psx/libcd.h, src/audio/PsyX_SPUAL.h, ...); the shim declares them
+        # in one, which every C and C++ source of openpete sees.
+        target_compile_options(openpete_core PUBLIC
+            "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-include ${OPENPETE_PSYCROSS_SHIM_INCLUDE}/openpete_psycross_ext.h>")
+    endif()
     target_compile_definitions(openpete_core PUBLIC OPENPETE_HAS_PSYCROSS=1)
 endif()
 
