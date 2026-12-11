@@ -43,6 +43,10 @@
 #include <SDL.h>
 
 #include <exception>
+#include <typeinfo>
+#if !defined(_WIN32)
+#include <execinfo.h>
+#endif
 
 #include "PsyX/PsyX_render.h"
 
@@ -835,6 +839,32 @@ static void sh_terminate_handler()
 	}
 
 	fprintf(stderr, "[PsyX] FATAL: std::terminate() called!\n");
+	/* Name what was thrown and where: the terminate handler still runs on the
+	 * thrower's stack, so a backtrace here shows the throw site. */
+	if (std::exception_ptr ep = std::current_exception())
+	{
+		try { std::rethrow_exception(ep); }
+		catch (const std::exception& e)
+		{
+			fprintf(stderr, "[PsyX] uncaught exception: %s: %s\n", typeid(e).name(), e.what());
+		}
+		catch (const char* m) { fprintf(stderr, "[PsyX] uncaught exception: const char*: %s\n", m ? m : "(null)"); }
+		catch (...) { fprintf(stderr, "[PsyX] uncaught exception of an unknown type\n"); }
+	}
+	else
+	{
+		fprintf(stderr, "[PsyX] no active exception (a joinable std::thread destroyed, a noexcept "
+			"function that threw, or a failed unwind)\n");
+	}
+#if !defined(_WIN32)
+	{
+		void* frames[64];
+		int n = backtrace(frames, 64);
+		fprintf(stderr, "[PsyX] terminate backtrace (%d frames):\n", n);
+		fflush(stderr);
+		backtrace_symbols_fd(frames, n, 2);
+	}
+#endif
 	fflush(stderr);
 	abort();
 }
