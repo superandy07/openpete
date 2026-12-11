@@ -971,7 +971,13 @@ u_short PsyX_Pad_UpdateKeyboardInput()
 	if (g_sdlKeyboardState == NULL)
 		return 0xFFFF;
 
-	SDL_PumpEvents();
+	/* openpete runs the sim on a worker thread and pumps events on the main
+	 * thread. On macOS, Cocoa throws an Objective-C exception (which ends in
+	 * std::terminate) if events are pumped from any other thread, so only
+	 * pump here when we are on the main thread. The keyboard state is still
+	 * current: the main thread's pump keeps it up to date. */
+	if (SDL_IsMainThread())
+		SDL_PumpEvents();
 
 	ret = PsyX_Pad_BuildKbWord(g_cfg_keyboardMapping);
 

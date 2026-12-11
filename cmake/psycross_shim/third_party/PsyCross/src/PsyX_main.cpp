@@ -990,7 +990,9 @@ void PsyX_Sys_HandleEvent(SDL_Event* event)
 
 void PsyX_Sys_DoPollEvent()
 {
-	if (s_hostPumpsEvents)
+	/* Cocoa allows event pumping only on the main thread (it throws an
+	 * Objective-C exception otherwise), and openpete's sim runs on a worker. */
+	if (s_hostPumpsEvents || !SDL_IsMainThread())
 		return;
 	SDL_Event event;
 	while (SDL_PollEvent(&event))
