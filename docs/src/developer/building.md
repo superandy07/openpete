@@ -223,11 +223,13 @@ video backends with
 ### macOS
 ```bash
 brew install cmake ninja python pkg-config glslang spirv-tools ffmpeg \
-    vulkan-loader molten-vk
+    vulkan-loader molten-vk openal-soft
 ```
 
-OpenAL comes from macOS's own `OpenAL.framework`, which `find_package(OpenAL)`
-finds without a Homebrew package.
+PsyCross's sound needs OpenAL Soft (`AL/alext.h`, `AL/efx.h`), which
+macOS's own `OpenAL.framework` lacks. Homebrew's `openal-soft` is keg-only;
+the `macos-arm64` preset puts its prefix on `CMAKE_PREFIX_PATH`, and the
+build looks there ahead of the framework.
 
 `macos-arm64` builds natively for Apple Silicon (M1/M2 and later). It links
 each game statically (`games/<game>/openpete-<tag>`), since the shared

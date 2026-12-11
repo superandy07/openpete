@@ -73,9 +73,30 @@ if(NOT WIN32)
         PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
 endif()
 
+# PsyCross's SPU includes <AL/alext.h> and <AL/efx.h>: OpenAL Soft's
+# headers, which Apple's OpenAL.framework does not have. On macOS look past
+# the framework to Homebrew's openal-soft (keg-only; the macos-arm64 preset
+# puts its prefix on CMAKE_PREFIX_PATH). This runs before core/ looks, so
+# core's find_package(OpenAL) reuses the same answer from the cache.
+if(APPLE)
+    set(_op_find_framework ${CMAKE_FIND_FRAMEWORK})
+    set(CMAKE_FIND_FRAMEWORK LAST)
+endif()
 find_package(OpenAL REQUIRED)
+if(APPLE)
+    set(CMAKE_FIND_FRAMEWORK ${_op_find_framework})
+endif()
+# FindOpenAL returns the folder holding al.h (.../include/AL); <AL/al.h>
+# needs its parent, which only Linux has on the default path.
+get_filename_component(_op_openal_parent ${OPENAL_INCLUDE_DIR} DIRECTORY)
+if(NOT EXISTS ${_op_openal_parent}/AL/alext.h)
+    message(FATAL_ERROR
+        "PsyCross needs OpenAL Soft (AL/alext.h, AL/efx.h); found OpenAL at "
+        "${OPENAL_INCLUDE_DIR}, which lacks them. macOS: `brew install openal-soft`, "
+        "then reconfigure with -UOPENAL_INCLUDE_DIR -UOPENAL_LIBRARY.")
+endif()
 target_link_libraries(psycross_static PUBLIC ${OPENAL_LIBRARY})
-target_include_directories(psycross_static PRIVATE ${OPENAL_INCLUDE_DIR})
+target_include_directories(psycross_static PRIVATE ${OPENAL_INCLUDE_DIR} ${_op_openal_parent})
 
 # openpete_core adds PsyCross's include folder itself; it puts this one
 # ahead of it (core/CMakeLists.txt).
