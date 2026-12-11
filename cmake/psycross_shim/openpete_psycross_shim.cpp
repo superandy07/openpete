@@ -9,6 +9,7 @@
  * real; PsyX_Sys_HandleEvent is real and lives in the PsyX_main.cpp overlay.
  */
 #include "PsyX/PsyX_public.h"
+#include "PsyX/PsyX_render.h"   /* GR_ReadVRAM, GR_CopyVRAM */
 #include "openpete_psycross_ext.h"
 #include "../feed_root/third_party/PsyCross/src/audio/PsyX_SPUFeed.h"
 
@@ -97,20 +98,100 @@ void PsyX_XA_EndStats(unsigned long long* image_end_pumps, int* max_read_lba, in
 void PsyX_XA_ForceGain(float linear_gain) { (void)linear_gain; }
 
 /* ---- VRAM and present --------------------------------------------------
- * TODO stage 2: savestates need the VRAM snapshot; openpete's native
- * renderer needs the VRAM op and dirty callbacks to mirror VRAM; capture
- * and screenshots read back the present FBO. A VRAM size of 0 makes a
- * savestate refuse cleanly rather than save a partial one. */
+ * Real: the VRAM snapshot for savestates, and the op and dirty callbacks.
+ * The libgpu.c overlay calls openpete_psycross_vram_* after each of its
+ * image ops writes PsyCross's vram[]: the op callback keeps openpete's own
+ * VRAM model (native_vram.c), the dirty callback names the rect the native
+ * renderer re-reads from vram[] (GR_ReadVRAM) into its mirror.
+ * TODO stage 2: capture and screenshots read back the present FBO. */
 
-unsigned int PsyX_VRAM_GetSize(void) { return 0; }
-int  PsyX_VRAM_Snapshot(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
-int  PsyX_VRAM_Restore(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
-int  PsyX_VRAM_RestoreDelta(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+enum { SH_VRAM_W = 1024, SH_VRAM_H = 512 };
+
+/* Same layout as core/renderer/native_vram.c's. */
+struct PsyX_VRAMOps {
+	void (*load) (int x, int y, int w, int h, const unsigned short* src);
+	void (*move) (int src_x, int src_y, int w, int h, int dst_x, int dst_y);
+	void (*clear)(int x, int y, int w, int h,
+	              unsigned char r, unsigned char g, unsigned char b);
+};
 
 static const PsyX_VRAMOps* s_vram_ops;
 static void (*s_vram_dirty)(int x, int y, int w, int h);
 void PsyX_SetVRAMOpCallbacks(const PsyX_VRAMOps* ops) { s_vram_ops = ops; }
 void PsyX_SetVRAMDirtyCallback(void (*cb)(int x, int y, int w, int h)) { s_vram_dirty = cb; }
+
+/* The rect GR_CopyVRAM / GR_ClearVRAM wrote: the destination clamped to VRAM. */
+static void sh_vram_dirty(int x, int y, int w, int h)
+{
+	if (!s_vram_dirty) return;
+	if (x < 0) { w += x; x = 0; }
+	if (y < 0) { h += y; y = 0; }
+	if (x + w > SH_VRAM_W) w = SH_VRAM_W - x;
+	if (y + h > SH_VRAM_H) h = SH_VRAM_H - y;
+	if (w <= 0 || h <= 0) return;
+	s_vram_dirty(x, y, w, h);
+}
+
+void openpete_psycross_vram_clear(int x, int y, int w, int h,
+                                  unsigned char r, unsigned char g, unsigned char b)
+{
+	if (s_vram_ops && s_vram_ops->clear) s_vram_ops->clear(x, y, w, h, r, g, b);
+	sh_vram_dirty(x, y, w, h);
+}
+
+void openpete_psycross_vram_load(int x, int y, int w, int h, const unsigned short* src)
+{
+	if (s_vram_ops && s_vram_ops->load) s_vram_ops->load(x, y, w, h, src);
+	sh_vram_dirty(x, y, w, h);
+}
+
+void openpete_psycross_vram_move(int sx, int sy, int w, int h, int dx, int dy)
+{
+	if (s_vram_ops && s_vram_ops->move) s_vram_ops->move(sx, sy, w, h, dx, dy);
+	sh_vram_dirty(dx, dy, w, h);
+}
+
+unsigned int PsyX_VRAM_GetSize(void) { return SH_VRAM_W * SH_VRAM_H * 2u; }
+
+int PsyX_VRAM_Snapshot(void* dst, unsigned int size)
+{
+	if (!dst || size != PsyX_VRAM_GetSize()) return -1;
+	GR_ReadVRAM((unsigned short*)dst, 0, 0, SH_VRAM_W, SH_VRAM_H);
+	return 0;
+}
+
+int PsyX_VRAM_Restore(const void* src, unsigned int size)
+{
+	if (!src || size != PsyX_VRAM_GetSize()) return -1;
+	openpete_psycross_vram_load(0, 0, SH_VRAM_W, SH_VRAM_H, (const unsigned short*)src);
+	GR_CopyVRAM((unsigned short*)src, 0, 0, SH_VRAM_W, SH_VRAM_H, 0, 0);
+	return 0;
+}
+
+/* Restores only the rows that differ, each run of them as one rect, so a
+ * run-ahead rollback that changed nothing in VRAM uploads nothing. */
+int PsyX_VRAM_RestoreDelta(const void* src, unsigned int size)
+{
+	if (!src || size != PsyX_VRAM_GetSize()) return -1;
+	static unsigned short row[SH_VRAM_W];
+	const unsigned short* s = (const unsigned short*)src;
+	int run = -1;
+	for (int y = 0; y <= SH_VRAM_H; y++) {
+		int differs = 0;
+		if (y < SH_VRAM_H) {
+			GR_ReadVRAM(row, 0, y, SH_VRAM_W, 1);
+			differs = memcmp(row, s + (size_t)y * SH_VRAM_W, sizeof row) != 0;
+		}
+		if (differs && run < 0) run = y;
+		if (!differs && run >= 0) {
+			const unsigned short* p = s + (size_t)run * SH_VRAM_W;
+			GR_CopyVRAM((unsigned short*)p, 0, 0, SH_VRAM_W, y - run, 0, run);
+			openpete_psycross_vram_load(0, run, SH_VRAM_W, y - run, p);
+			run = -1;
+		}
+	}
+	return 0;
+}
 
 int  GR_GetPresentSceneSize(int* out_w, int* out_h)
 {
