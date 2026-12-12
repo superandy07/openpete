@@ -23,6 +23,9 @@ list(FILTER _pc_c   EXCLUDE REGEX "/src/audio/win/")
 # copies carry the SDL3 port of PsyCross's SDL2 calls, so the submodule stays
 # as published. Each one says at its top what it changes.
 set(_ov ${CMAKE_SOURCE_DIR}/cmake/psycross_shim/third_party/PsyCross)
+# Re-run configure when an overlay is added or removed: the substitution
+# below is decided here, at configure time.
+file(GLOB_RECURSE _ov_all CONFIGURE_DEPENDS ${_ov}/*)
 foreach(_list _pc_c _pc_cpp)
     set(_out "")
     foreach(_f IN LISTS ${_list})
