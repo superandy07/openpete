@@ -13,7 +13,8 @@
 #include "openpete_psycross_ext.h"
 #include "../feed_root/third_party/PsyCross/src/audio/PsyX_SPUFeed.h"
 
-#include "psx/libgpu.h"            /* the shim's overlay: DRAWENV without `drt` */
+#include "psx/libgpu.h"
+#include "psx/libspu.h"            /* SpuCommonAttr, for the XA log */            /* the shim's overlay: DRAWENV without `drt` */
 
 #include <stddef.h>
 #include <string.h>
@@ -108,6 +109,8 @@ extern "C" int PsyX_SPUAL_PushXaFrames(const short* samples, u_int frames, int s
                                        int channels);
 extern "C" void PsyX_SPUAL_ResetXa(void);
 extern "C" void PsyX_SPUAL_SetXaMasterGain(double gain);
+extern "C" u_int PsyX_SPUAL_GetQueuedXaFrames(void);
+extern "C" void PsyX_SPUSoftware_GetCommonAttr(SpuCommonAttr* attr);
 
 namespace {
 
@@ -296,9 +299,16 @@ void PsyX_XA_PumpTo(int end_lba, long long head_f, int frames_per_lba)
 	(void)head_f; (void)frames_per_lba;
 	if (!s_xa.active)
 		return;
-	if (xa_log_enabled() && (s_xa.pumps++ % 120) == 0)
-		fprintf(stderr, "[xa] pump %u: head lba %d, next %d, matched %llu, other %llu\n",
-		        s_xa.pumps, end_lba, s_xa.cur, s_xa.sectors, s_xa.refused);
+	if (xa_log_enabled() && (s_xa.pumps++ % 120) == 0) {
+		SpuCommonAttr a;
+		memset(&a, 0, sizeof(a));
+		PsyX_SPUSoftware_GetCommonAttr(&a);
+		fprintf(stderr, "[xa] pump %u: head lba %d, next %d, matched %llu, other %llu, "
+		        "queued %u, cdvol %d/%d, cdmix %d, mvol %d/%d\n",
+		        s_xa.pumps, end_lba, s_xa.cur, s_xa.sectors, s_xa.refused,
+		        (unsigned)PsyX_SPUAL_GetQueuedXaFrames(), a.cd.volume.left, a.cd.volume.right,
+		        (int)a.cd.mix, a.mvol.left, a.mvol.right);
+	}
 	if (end_lba < s_xa.cur) {
 		/* The head went back without a new start: follow it. */
 		if (s_xa.cur - end_lba > 1) {
