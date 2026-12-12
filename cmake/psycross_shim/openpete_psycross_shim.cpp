@@ -313,16 +313,16 @@ void PsyX_SPUAL_StopOrphans(void) {}
 
 /* No SPU state in a savestate yet: a size of 0 saves none and restores none. */
 unsigned int PsyX_SPUAL_StateSize(void) { return 0; }
-int  PsyX_SPUAL_SnapshotState(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
-int  PsyX_SPUAL_RestoreState(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+int  PsyX_SPUAL_SnapshotState(void* dst, unsigned int size) { (void)dst; return size == 0 ? 0 : -1; }
+int  PsyX_SPUAL_RestoreState(const void* src, unsigned int size) { (void)src; return size == 0 ? 0 : -1; }
 int  PsyX_SPUAL_RestoreStateEx(const void* src, unsigned int size, int quiet_al)
 {
-	(void)src; (void)size; (void)quiet_al;
-	return -1;
+	(void)src; (void)quiet_al;
+	return size == 0 ? 0 : -1;
 }
 unsigned int PsyX_SPUAL_MemSize(void) { return 0; }
-int  PsyX_SPUAL_SnapshotMem(void* dst, unsigned int size) { (void)dst; (void)size; return -1; }
-int  PsyX_SPUAL_RestoreMem(const void* src, unsigned int size) { (void)src; (void)size; return -1; }
+int  PsyX_SPUAL_SnapshotMem(void* dst, unsigned int size) { (void)dst; return size == 0 ? 0 : -1; }
+int  PsyX_SPUAL_RestoreMem(const void* src, unsigned int size) { (void)src; return size == 0 ? 0 : -1; }
 
 void PsyX_SPUAL_SetCapture(int on) { (void)on; }
 int  PsyX_SPUAL_CaptureActive(void) { return 0; }
