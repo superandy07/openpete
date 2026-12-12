@@ -13,7 +13,22 @@
 #include "openpete_psycross_ext.h"
 #include "../feed_root/third_party/PsyCross/src/audio/PsyX_SPUFeed.h"
 
+#include "psx/libgpu.h"            /* the shim's overlay: DRAWENV without `drt` */
+
+#include <stddef.h>
 #include <string.h>
+
+/* openpete's thunks read and write the game's own DRAWENV and DISPENV in
+ * guest RAM through PsyCross's structs, so the shared fields must sit where
+ * the PlayStation's libgpu puts them. */
+static_assert(offsetof(DRAWENV, tpage) == 0x14, "DRAWENV.tpage must be at 0x14");
+static_assert(offsetof(DRAWENV, dtd)   == 0x16, "DRAWENV.dtd must be at 0x16");
+static_assert(offsetof(DRAWENV, dfe)   == 0x17, "DRAWENV.dfe must be at 0x17");
+static_assert(offsetof(DRAWENV, isbg)  == 0x18, "DRAWENV.isbg must be at 0x18");
+static_assert(offsetof(DRAWENV, r0)    == 0x19, "DRAWENV.r0 must be at 0x19");
+static_assert(offsetof(DRAWENV, b0)    == 0x1B, "DRAWENV.b0 must be at 0x1B");
+static_assert(offsetof(DISPENV, isinter) == 0x10, "DISPENV.isinter must be at 0x10");
+static_assert(sizeof(DISPENV) == 0x14, "DISPENV must be 0x14 bytes");
 
 extern "C" {
 
