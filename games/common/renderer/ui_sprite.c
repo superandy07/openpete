@@ -1984,7 +1984,10 @@ static void rank_scene_2d(CPUState* cpu) OP_REQUIRES(sim) {
     openpete_native_scene_rank_2d(ot_rank_of);
     s_ot_ranked = s_walk_hits;
     const uint32_t fade_rank = fade_prim ? ot_rank_of_quiet(fade_prim) : 0u;
-    openpete_native_scene_mark_over_fade(fade_rank);
+    /* OPENPETE_UI_OVER_FADE=0 (diagnostic): no 2D is lifted over the fade. */
+    { static int of = -1;
+      if (of < 0) { const char* e = op_envrow_get("OPENPETE_UI_OVER_FADE"); of = !(e && *e == '0'); }
+      openpete_native_scene_mark_over_fade(of ? fade_rank : 0u); }
     under_player_census(openpete_native_scene_mark_under_player(under_player_on() ? prim_under_player : NULL,
                                                                 s_player_slot));
     { static int fc = -1; ENV_FLAG_LATCH(fc, "OPENPETE_UI_FADE_CENSUS");
