@@ -147,11 +147,13 @@ struct XaState {
 	int file, chan;
 	int hist[2][2];             /* per channel: previous, one before */
 	int log;
+	int logged_first;
+	unsigned pumps;
 	unsigned long long sectors, silence, late, refused, reseeks, image_end;
 	int max_lba;
 	short pcm[XA_MAX_PCM * 2];
 	unsigned char raw[XA_SECTOR];
-} s_xa = { 0, 0, 0, 0, {{0, 0}, {0, 0}}, -1, 0, 0, 0, 0, 0, 0, -1, {0}, {0} };
+} s_xa = { 0, 0, 0, 0, {{0, 0}, {0, 0}}, -1, 0, 0, 0, 0, 0, 0, 0, 0, -1, {0}, {0} };
 
 int xa_log_enabled()
 {
@@ -248,6 +250,13 @@ int xa_take_sector(int lba)
 		return 1;                       /* reserved coding */
 	}
 	s_xa.sectors++;
+	if (xa_log_enabled() && !s_xa.logged_first) {
+		s_xa.logged_first = 1;
+		fprintf(stderr, "[xa] first sector lba %d: %s %d Hz %d-bit submode %02x\n", lba,
+		        (coding & 3) == 1 ? "stereo" : "mono",
+		        ((coding >> 2) & 3) == 1 ? 18900 : 37800, ((coding >> 4) & 3) == 1 ? 8 : 4,
+		        submode);
+	}
 	xa_decode_and_push(coding);
 	if (xa_log_enabled() && (submode & (SM_EOF | SM_EOR)))
 		fprintf(stderr, "[xa] lba %d file %u chan %u submode %02x (end of %s)\n",
@@ -265,6 +274,8 @@ void PsyX_XA_Start(int sector, int file, int chan)
 	s_xa.cur = sector;
 	s_xa.file = file;
 	s_xa.chan = chan;
+	s_xa.logged_first = 0;
+	s_xa.pumps = 0;
 	if (xa_log_enabled())
 		fprintf(stderr, "[xa] start lba %d file %d chan %d (image %d sectors)\n",
 		        sector, file, chan, PsyX_CDFS_ImageSectors());
@@ -285,6 +296,9 @@ void PsyX_XA_PumpTo(int end_lba, long long head_f, int frames_per_lba)
 	(void)head_f; (void)frames_per_lba;
 	if (!s_xa.active)
 		return;
+	if (xa_log_enabled() && (s_xa.pumps++ % 120) == 0)
+		fprintf(stderr, "[xa] pump %u: head lba %d, next %d, matched %llu, other %llu\n",
+		        s_xa.pumps, end_lba, s_xa.cur, s_xa.sectors, s_xa.refused);
 	if (end_lba < s_xa.cur) {
 		/* The head went back without a new start: follow it. */
 		if (s_xa.cur - end_lba > 1) {
