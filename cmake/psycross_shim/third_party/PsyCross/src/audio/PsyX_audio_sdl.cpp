@@ -9,7 +9,8 @@
  * pump and the lead target are the original's. SDL3 has no per-device buffer
  * size to request or report, so the latency target sizes the lead instead of
  * the obtained buffer. SDL3's init calls return true on success where SDL2's
- * returned 0. Devices are enumerated by ID and opened by matching name. */
+ * returned 0. Devices are enumerated by ID and opened by matching name.
+ * stop() leaves SDL alone once SDL_Quit has shut audio down (exit order). */
 #include "PsyX_audio_internal.h"
 #include "PsyX_audio_sink.h"
 
@@ -161,6 +162,16 @@ public:
 
 	void stop() override
 	{
+		/* openpete: at process exit this runs from a static destructor,
+		 * after SDL_Quit has already shut the audio subsystem down and
+		 * freed every stream with it; touching stream_ then crashes. With
+		 * the subsystem gone, only forget the stream. */
+		if (stream_ && !SDL_WasInit(SDL_INIT_AUDIO))
+		{
+			stopping_.store(true, std::memory_order_release);
+			stream_ = nullptr;
+			ownsAudioSubsystem_ = false;
+		}
 		if (stream_)
 		{
 			stopping_.store(true, std::memory_order_release);
