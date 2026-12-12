@@ -111,6 +111,7 @@ extern "C" void PsyX_SPUAL_ResetXa(void);
 extern "C" void PsyX_SPUAL_SetXaMasterGain(double gain);
 extern "C" u_int PsyX_SPUAL_GetQueuedXaFrames(void);
 extern "C" void PsyX_SPUSoftware_GetCommonAttr(SpuCommonAttr* attr);
+extern "C" void PsyX_SPUSoftware_SetCommonAttr(SpuCommonAttr* attr);
 
 namespace {
 
@@ -271,6 +272,17 @@ int xa_take_sector(int lba)
 
 void PsyX_XA_Start(int sector, int file, int chan)
 {
+	/* libspu's SpuInit leaves the SPU's CD audio input enabled, and games
+	 * (Spyro among them) never set SPU_COMMON_CDMIX themselves; PsyCross's
+	 * SpuInit leaves it off, which drops every decoded frame. Harmless
+	 * under the legacy backend, which never reads the software SPU. */
+	{
+		SpuCommonAttr a;
+		memset(&a, 0, sizeof(a));
+		a.mask = SPU_COMMON_CDMIX;
+		a.cd.mix = SPU_ON;
+		PsyX_SPUSoftware_SetCommonAttr(&a);
+	}
 	PsyX_SPUAL_ResetXa();
 	memset(s_xa.hist, 0, sizeof(s_xa.hist));
 	s_xa.active = 1;
