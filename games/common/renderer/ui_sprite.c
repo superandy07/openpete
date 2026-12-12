@@ -93,27 +93,8 @@ static long bbox_vbl(void) {
  * @param y0 The top edge, in PSX pixels.
  * @param x1 The right edge, in PSX pixels.
  * @param y1 The bottom edge, in PSX pixels. */
-/* OPENPETE_UISPRITE_BIG=1: one line per fed 2D primitive whose box covers at
- * least an eighth of the 512x216 frame - the frame, class, box, colour word
- * and blend - so a full-screen cover can be named. s_big_rgba and
- * s_big_blend are set by the feeder just before bbox_note. */
-static uint32_t s_big_rgba;
-static int      s_big_blend = -1;
-static int big_on(void) {
-    static int v = -1;
-    if (v < 0) { const char* e = op_envrow_get("OPENPETE_UISPRITE_BIG"); v = (e && *e && *e != '0'); }
-    return v;
-}
 static void bbox_note(int cls, float x0, float y0, float x1, float y1) {
     s_cls_n[cls]++;
-    if (big_on()) {
-        const float bw = fabsf(x1 - x0), bh = fabsf(y1 - y0);
-        if (bw * bh >= 512.0f * 216.0f / 8.0f)
-            fprintf(stderr, "[uibig f=%u] %s %.0f,%.0f..%.0f,%.0f rgba=%08x blend=%d\n",
-                    openpete_frame, kUiClsName[cls], (double)x0, (double)y0, (double)x1, (double)y1,
-                    s_big_rgba, s_big_blend);
-    }
-    s_big_rgba = 0; s_big_blend = -1;
     if ((long)openpete_frame != bbox_vbl()) return;
     if (!s_bbox[cls].n) { s_bbox[cls].x0 = x0; s_bbox[cls].y0 = y0;
                           s_bbox[cls].x1 = x1; s_bbox[cls].y1 = y1; }
@@ -693,7 +674,6 @@ static void feed_ft4(CPUState* cpu, uint32_t p, uint32_t w1) OP_REQUIRES(sim) {
     }
     const int split = feed_hud_tex_quad(quad);
     if (abe) semi_note(SEMI_FT4, (tp >> 5) & 3u, split);
-    s_big_rgba = rgba; s_big_blend = blend;
     bbox_note(UICLS_FT4, (float)sx[0], (float)sy[0], (float)sx[3], (float)sy[3]);
     s_fed_prims++;
 }
@@ -759,7 +739,6 @@ static void feed_f4_at(const float sx[4], const float sy[4], uint32_t w1, int ca
         tri.textured=0; tri.blend=blend;
         openpete_native_scene_add_tri(&tri, category, 0);
     }
-    s_big_rgba = rgba; s_big_blend = blend | (category << 8);
     bbox_note(category == OPENPETE_SCENE_OVERLAY ? UICLS_BAR : UICLS_PANEL,
               sx[0], sy[0], sx[3], sy[3]);
     s_fed_prims++;
@@ -890,7 +869,6 @@ static void feed_poly_g(CPUState* cpu, uint32_t p, uint32_t w1) OP_REQUIRES(sim)
         tri.textured = 0; tri.blend = lay.blend;
         openpete_native_scene_add_tri(&tri, lay.category, 1);
     }
-    s_big_rgba = vx[0].rgba; s_big_blend = lay.blend | (lay.category << 8);
     bbox_note(UICLS_POLYG, vx[0].sx, vx[0].sy, vx[nv - 1].sx, vx[nv - 1].sy);
     s_fed_prims++;
 }
@@ -952,7 +930,6 @@ static void feed_sprt_now(CPUState* cpu, uint32_t prim, unsigned tpage) OP_REQUI
     }
     const int split = feed_hud_tex_quad(quad);
     if (abe) semi_note(SEMI_SPRT, (tpage >> 5) & 3u, split);
-    s_big_rgba = rgba; s_big_blend = blend;
     bbox_note(UICLS_SPRT, sx[0], sy[0], sx[3], sy[3]);
     s_fed_prims++; s_fed_sprts++;
 }
@@ -1984,10 +1961,7 @@ static void rank_scene_2d(CPUState* cpu) OP_REQUIRES(sim) {
     openpete_native_scene_rank_2d(ot_rank_of);
     s_ot_ranked = s_walk_hits;
     const uint32_t fade_rank = fade_prim ? ot_rank_of_quiet(fade_prim) : 0u;
-    /* OPENPETE_UI_OVER_FADE=0 (diagnostic): no 2D is lifted over the fade. */
-    { static int of = -1;
-      if (of < 0) { const char* e = op_envrow_get("OPENPETE_UI_OVER_FADE"); of = !(e && *e == '0'); }
-      openpete_native_scene_mark_over_fade(of ? fade_rank : 0u); }
+    openpete_native_scene_mark_over_fade(fade_rank);
     under_player_census(openpete_native_scene_mark_under_player(under_player_on() ? prim_under_player : NULL,
                                                                 s_player_slot));
     { static int fc = -1; ENV_FLAG_LATCH(fc, "OPENPETE_UI_FADE_CENSUS");
