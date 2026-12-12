@@ -1189,3 +1189,53 @@ CdlCB CdSyncCallback(CdlCB func)
 	PSYX_UNIMPLEMENTED();
 	return 0;
 }
+
+/* openpete: raw sector reads for the XA decoder (openpete_psycross_shim.cpp).
+ * These leave g_imageFile's shared cursor alone: the callback path passes the
+ * span straight to the callback, the memory path copies from the buffer, and
+ * the file path puts the file position back after the read. */
+
+int PsyX_CDFS_ImageSectors(void)
+{
+	if (g_cdSectorSize <= 0)
+		return 0;
+	if (g_imageFile.cb || g_imageFile.basePtr)
+		return (int)(g_imageFile.size / (size_t)g_cdSectorSize);
+	return g_cdNumFrames;
+}
+
+/* Copy the whole raw sector at `lba` (image sector index, as CdPosToInt
+ * gives) into dst, which holds g_cdSectorSize bytes. 1 when read, 0 when
+ * the sector is outside the image or no image is open. */
+int PsyX_CDFS_ReadRawSector(int lba, void* dst)
+{
+	const int count = PsyX_CDFS_ImageSectors();
+	if (lba < 0 || lba >= count || !dst)
+		return 0;
+	const size_t n = (size_t)g_cdSectorSize;
+	const size_t at = (size_t)lba * n;
+
+	if (g_imageFile.cb)
+	{
+		if (!s_memRead)
+			return 0;
+		s_memRead(dst, at, at + n, PSYX_CDFS_READ_XA);
+		if (s_readObserver)
+			s_readObserver(at, at + n, PSYX_CDFS_READ_XA);
+		return 1;
+	}
+	if (g_imageFile.basePtr)
+	{
+		memcpy(dst, g_imageFile.basePtr + at, n);
+		return 1;
+	}
+	if (g_imageFile.fp)
+	{
+		const long saved = ftell(g_imageFile.fp);
+		int ok = fseek(g_imageFile.fp, (long)at, SEEK_SET) == 0 &&
+			fread(dst, 1, n, g_imageFile.fp) == n;
+		fseek(g_imageFile.fp, saved, SEEK_SET);
+		return ok;
+	}
+	return 0;
+}

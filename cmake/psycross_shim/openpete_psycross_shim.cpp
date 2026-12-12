@@ -17,6 +17,8 @@
 
 #include <stddef.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 /* openpete's thunks read and write the game's own DRAWENV and DISPENV in
  * guest RAM through PsyCross's structs, so the shared fields must sit where
@@ -84,33 +86,253 @@ void PsyX_CD_QueueSnapshot(void* dst) { (void)dst; }
 void PsyX_CD_QueueRestore(const void* src) { (void)src; }
 
 /* ---- XA ----------------------------------------------------------------
- * TODO stage 3: XA streaming (the games' music and speech). */
+ * Real: XA-ADPCM streaming (the games' music and cutscene speech). The thunks
+ * start a stream at the CdlReadS LBA with the CdlSetfilter file and channel,
+ * then pump it to the drive head's LBA each VBL body. Each sector the head
+ * passes is read raw from the image (PsyX_CDFS_ReadRawSector, in the libcd
+ * overlay); a real-time audio sector of the chosen file and channel is
+ * decoded here and pushed to PsyCross's XA stream, which resamples it to
+ * 44.1 kHz and feeds the software SPU's CD input, where the game's CD volume
+ * applies. The decoder follows the public CD-ROM XA format description:
+ * 18 sound groups of 128 bytes per sector, 4 or 8 bits per sample, mono or
+ * stereo, 37800 or 18900 Hz, four prediction filters.
+ *
+ * The XA input exists only in the software SPU, so the shim selects it at
+ * load time; OPENPETE_SPU_LEGACY=1 keeps the old OpenAL backend (no music). */
 
-void PsyX_XA_Start(int sector, int file, int chan) { (void)sector; (void)file; (void)chan; }
-void PsyX_XA_Stop(void) {}
-int  PsyX_XA_IsActive(void) { return 0; }
+extern "C" int PsyX_CDFS_ReadRawSector(int lba, void* dst);
+extern "C" int PsyX_CDFS_ImageSectors(void);
+extern "C" int PsyX_SPUAL_ConfigureRenderer(int renderer, int idealClip, int referenceClip,
+                                            int referenceDither);
+extern "C" int PsyX_SPUAL_PushXaFrames(const short* samples, u_int frames, int sourceRate,
+                                       int channels);
+extern "C" void PsyX_SPUAL_ResetXa(void);
+extern "C" void PsyX_SPUAL_SetXaMasterGain(double gain);
+
+namespace {
+
+struct SoftwareSpuSelect {
+	SoftwareSpuSelect()
+	{
+		const char* legacy = getenv("OPENPETE_SPU_LEGACY");
+		if (legacy && *legacy && *legacy != '0')
+			return;
+		/* 1 = software SPU, exact renderer; the clip and dither settings
+		 * only apply to the other renderers. */
+		PsyX_SPUAL_ConfigureRenderer(1, 0, 1, 0);
+	}
+} s_software_spu_select;
+
+enum {
+	XA_SECTOR = 2352,
+	XA_SUBHEADER = 16,          /* file, channel, submode, coding */
+	XA_DATA = 24,               /* Form 2 user data */
+	XA_GROUPS = 18,
+	XA_GROUP_BYTES = 128,
+	XA_MAX_PCM = 18 * 224,      /* 4-bit mono: 18 groups x 8 units x 28 */
+	XA_PUMP_CAP = 300,          /* sectors decoded per pump at most */
+	XA_LATE_LBA = 150           /* head this far ahead: skip, do not catch up */
+};
+
+enum {
+	SM_EOR = 0x01, SM_AUDIO = 0x04, SM_FORM2 = 0x20, SM_REALTIME = 0x40, SM_EOF = 0x80
+};
+
+const int kXaK0[4] = { 0, 60, 115, 98 };
+const int kXaK1[4] = { 0, 0, -52, -55 };
+
+struct XaState {
+	int active;
+	int cur;                    /* next LBA to read */
+	int file, chan;
+	int hist[2][2];             /* per channel: previous, one before */
+	int log;
+	unsigned long long sectors, silence, late, refused, reseeks, image_end;
+	int max_lba;
+	short pcm[XA_MAX_PCM * 2];
+	unsigned char raw[XA_SECTOR];
+} s_xa = { 0, 0, 0, 0, {{0, 0}, {0, 0}}, -1, 0, 0, 0, 0, 0, 0, -1, {0}, {0} };
+
+int xa_log_enabled()
+{
+	if (s_xa.log < 0) {
+		const char* v = getenv("OPENPETE_XA_LOG");
+		s_xa.log = v && *v && *v != '0';
+	}
+	return s_xa.log;
+}
+
+inline short xa_clamp(int v)
+{
+	return (short)(v < -32768 ? -32768 : v > 32767 ? 32767 : v);
+}
+
+/* Decode one unit of 28 samples into out[0], out[step], ... */
+void xa_unit(const unsigned char* group, int unit, int bits8, unsigned char param,
+             int* hist, short* out, int step)
+{
+	int shift = param & 0x0F;
+	const int filter = (param >> 4) & 0x03;
+	if (shift > 12)
+		shift = 9;
+	const int k0 = kXaK0[filter], k1 = kXaK1[filter];
+	const unsigned char* data = group + 16;
+	for (int i = 0; i < 28; i++) {
+		int s;
+		if (bits8) {
+			s = (int)(short)(data[i * 4 + unit] << 8);
+		} else {
+			const unsigned char b = data[i * 4 + (unit >> 1)];
+			const int nib = (unit & 1) ? (b >> 4) : (b & 0x0F);
+			s = (int)(short)(nib << 12);
+		}
+		s >>= shift;
+		s += (hist[0] * k0 + hist[1] * k1 + 32) >> 6;
+		const short v = xa_clamp(s);
+		hist[1] = hist[0];
+		hist[0] = v;
+		out[i * step] = v;
+	}
+}
+
+/* Decode the sector in s_xa.raw; push its PCM. */
+void xa_decode_and_push(unsigned char coding)
+{
+	const int stereo = (coding & 0x03) == 1;
+	const int rate = ((coding >> 2) & 0x03) == 1 ? 18900 : 37800;
+	const int bits8 = ((coding >> 4) & 0x03) == 1;
+	const int units = bits8 ? 4 : 8;
+	short* out = s_xa.pcm;
+	unsigned frames = 0;
+
+	for (int g = 0; g < XA_GROUPS; g++) {
+		const unsigned char* group = s_xa.raw + XA_DATA + g * XA_GROUP_BYTES;
+		/* Unit parameters: 4..7 for 8-bit, 4..11 for 4-bit. */
+		if (stereo) {
+			for (int u = 0; u < units; u += 2) {
+				short* base = out + frames * 2;
+				xa_unit(group, u, bits8, group[4 + u], s_xa.hist[0], base, 2);
+				xa_unit(group, u + 1, bits8, group[4 + u + 1], s_xa.hist[1], base + 1, 2);
+				frames += 28;
+			}
+		} else {
+			for (int u = 0; u < units; u++) {
+				xa_unit(group, u, bits8, group[4 + u], s_xa.hist[0], out + frames, 1);
+				frames += 28;
+			}
+		}
+	}
+	PsyX_SPUAL_PushXaFrames(s_xa.pcm, frames, rate, stereo ? 2 : 1);
+}
+
+/* Read and, if it belongs to the stream, play the sector at lba.
+ * 0 once the image has ended. */
+int xa_take_sector(int lba)
+{
+	if (!PsyX_CDFS_ReadRawSector(lba, s_xa.raw)) {
+		s_xa.image_end++;
+		return 0;
+	}
+	if (lba > s_xa.max_lba)
+		s_xa.max_lba = lba;
+	const unsigned char* sh = s_xa.raw + XA_SUBHEADER;
+	const unsigned char file = sh[0], chan = sh[1], submode = sh[2], coding = sh[3];
+	if (s_xa.raw[15] != 2 || !(submode & SM_AUDIO))
+		return 1;                       /* data or video: not ours */
+	if (file != (unsigned)(s_xa.file & 0xFF) || chan != (unsigned)(s_xa.chan & 0x1F)) {
+		s_xa.refused++;
+		return 1;                       /* another channel of the interleave */
+	}
+	if ((coding & 0x03) > 1 || ((coding >> 2) & 0x03) > 1 || ((coding >> 4) & 0x03) > 1) {
+		s_xa.refused++;
+		return 1;                       /* reserved coding */
+	}
+	s_xa.sectors++;
+	xa_decode_and_push(coding);
+	if (xa_log_enabled() && (submode & (SM_EOF | SM_EOR)))
+		fprintf(stderr, "[xa] lba %d file %u chan %u submode %02x (end of %s)\n",
+		        lba, file, chan, submode, (submode & SM_EOF) ? "file" : "record");
+	return 1;
+}
+
+} // namespace
+
+void PsyX_XA_Start(int sector, int file, int chan)
+{
+	PsyX_SPUAL_ResetXa();
+	memset(s_xa.hist, 0, sizeof(s_xa.hist));
+	s_xa.active = 1;
+	s_xa.cur = sector;
+	s_xa.file = file;
+	s_xa.chan = chan;
+	if (xa_log_enabled())
+		fprintf(stderr, "[xa] start lba %d file %d chan %d (image %d sectors)\n",
+		        sector, file, chan, PsyX_CDFS_ImageSectors());
+}
+
+void PsyX_XA_Stop(void)
+{
+	if (s_xa.active && xa_log_enabled())
+		fprintf(stderr, "[xa] stop at lba %d\n", s_xa.cur);
+	s_xa.active = 0;
+	PsyX_SPUAL_ResetXa();
+}
+
+int PsyX_XA_IsActive(void) { return s_xa.active; }
+
 void PsyX_XA_PumpTo(int end_lba, long long head_f, int frames_per_lba)
 {
-	(void)end_lba; (void)head_f; (void)frames_per_lba;
+	(void)head_f; (void)frames_per_lba;
+	if (!s_xa.active)
+		return;
+	if (end_lba < s_xa.cur) {
+		/* The head went back without a new start: follow it. */
+		if (s_xa.cur - end_lba > 1) {
+			s_xa.reseeks++;
+			memset(s_xa.hist, 0, sizeof(s_xa.hist));
+			s_xa.cur = end_lba;
+		}
+		return;
+	}
+	if (end_lba - s_xa.cur > XA_LATE_LBA) {
+		/* Far behind (a long stall): drop the backlog rather than play it. */
+		s_xa.late++;
+		s_xa.cur = end_lba - 8;
+	}
+	int budget = XA_PUMP_CAP;
+	while (s_xa.cur < end_lba && budget-- > 0) {
+		if (!xa_take_sector(s_xa.cur)) {
+			s_xa.active = 0;
+			return;
+		}
+		s_xa.cur++;
+	}
 }
-int  PsyX_XA_GetCurrentSector(void) { return -1; }
+
+int PsyX_XA_GetCurrentSector(void) { return s_xa.active ? s_xa.cur : -1; }
+
 void PsyX_XA_Stats(unsigned long long* sectors, unsigned long long* silence,
                    unsigned long long* late, unsigned long long* refused,
                    unsigned long long* reseeks)
 {
-	if (sectors) *sectors = 0;
-	if (silence) *silence = 0;
-	if (late) *late = 0;
-	if (refused) *refused = 0;
-	if (reseeks) *reseeks = 0;
+	if (sectors) *sectors = s_xa.sectors;
+	if (silence) *silence = s_xa.silence;
+	if (late) *late = s_xa.late;
+	if (refused) *refused = s_xa.refused;
+	if (reseeks) *reseeks = s_xa.reseeks;
 }
+
 void PsyX_XA_EndStats(unsigned long long* image_end_pumps, int* max_read_lba, int* image_sectors)
 {
-	if (image_end_pumps) *image_end_pumps = 0;
-	if (max_read_lba) *max_read_lba = -1;
-	if (image_sectors) *image_sectors = 0;
+	if (image_end_pumps) *image_end_pumps = s_xa.image_end;
+	if (max_read_lba) *max_read_lba = s_xa.max_lba;
+	if (image_sectors) *image_sectors = PsyX_CDFS_ImageSectors();
 }
-void PsyX_XA_ForceGain(float linear_gain) { (void)linear_gain; }
+
+void PsyX_XA_ForceGain(float linear_gain)
+{
+	PsyX_SPUAL_SetXaMasterGain(linear_gain < 0.0f ? 1.0 : (double)linear_gain);
+}
 
 /* ---- VRAM and present --------------------------------------------------
  * Real: the VRAM snapshot for savestates, and the op and dirty callbacks.
