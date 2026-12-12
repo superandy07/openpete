@@ -501,6 +501,22 @@ void GR_PresentPBO_Unmap(void) {}
  * run-ahead, savestate of the SPU, the capture tap for recordings, sample
  * replacement (sfx packs), host buffers for mods and music override. */
 
+/* Real: the SPU main volume as a linear gain, the average of the left and
+ * right main volume the game last set, read from the software SPU. Main
+ * volume is a sweep-capable register whose fixed mode carries the level
+ * halved, so 0x3FFF is full scale (the same scale psyq_SpuSetCommonAttr
+ * uses for the music gain). */
+float PsyX_SPUAL_GetMasterVolume(void)
+{
+	SpuCommonAttr a;
+	memset(&a, 0, sizeof(a));
+	PsyX_SPUSoftware_GetCommonAttr(&a);
+	int l = a.mvol.left, r = a.mvol.right;
+	if (l < 0) l = 0;
+	if (r < 0) r = 0;
+	return (float)((l + r) / 2) / 16384.0f;
+}
+
 int  PsyX_SPUAL_GetVoiceHead(int voice, PsyX_SPUAL_VoiceHead* out)
 {
 	(void)voice;
