@@ -1239,3 +1239,72 @@ int PsyX_CDFS_ReadRawSector(int lba, void* dst)
 	}
 	return 0;
 }
+
+/* ---- openpete overlay: the command queue in savestates ---------------------
+ * (openpete_psycross_ext.h). A speculative or rewound tick can queue CdRead
+ * commands; restoring guest RAM without the queue leaves the abandoned
+ * timeline's reads pending, and the next CdReadSync copies sectors into
+ * whatever the restored game now keeps at that address. openpete already
+ * carries the current sector, track, read-done flag and the drive's MMIO;
+ * this adds the queue, the shared image cursor, the read mode and the head
+ * position the XA pump follows. The entries hold host pointers into guest RAM,
+ * so the state is only good within the process (openpete keeps it out of
+ * savestate files). */
+typedef struct
+{
+	struct commandQueue queue[COMMAND_QUEUE_SIZE];
+	int    index, count;
+	long   image_pos;
+	int    read_mode;
+	int    head_lba;
+	unsigned head_epoch;
+	int    sector_read;
+} PsyX_CD_QueueState;
+
+static int psyx_cd_image_open(void)
+{
+	return g_imageFile.fp || g_imageFile.cb || g_imageFile.basePtr;
+}
+
+int PsyX_CD_QueuePending(void)
+{
+	int n = 0;
+	for (int i = 0; i < COMMAND_QUEUE_SIZE; i++)
+		/* An all-zero slot (before CdInit marks them free) reads nothing. */
+		if (g_cdComQueue[i].processed == 0 && g_cdComQueue[i].count > 0)
+			n++;
+	return n;
+}
+
+int PsyX_CD_QueueStateSize(void) { return (int)sizeof(PsyX_CD_QueueState); }
+
+void PsyX_CD_QueueSnapshot(void* dst)
+{
+	PsyX_CD_QueueState* s = (PsyX_CD_QueueState*)dst;
+	if (!s)
+		return;
+	memcpy(s->queue, g_cdComQueue, sizeof(g_cdComQueue));
+	s->index       = g_cdComQueueIndex;
+	s->count       = g_cdComQueueCount;
+	s->image_pos   = psyx_cd_image_open() ? vftell(&g_imageFile) : 0;
+	s->read_mode   = (int)readMode;
+	s->head_lba    = g_PsxCdHeadLba;
+	s->head_epoch  = g_PsxCdHeadEpoch;
+	s->sector_read = g_isCdSectorDataRead;
+}
+
+void PsyX_CD_QueueRestore(const void* src)
+{
+	const PsyX_CD_QueueState* s = (const PsyX_CD_QueueState*)src;
+	if (!s)
+		return;
+	memcpy(g_cdComQueue, s->queue, sizeof(g_cdComQueue));
+	g_cdComQueueIndex   = s->index;
+	g_cdComQueueCount   = s->count;
+	if (psyx_cd_image_open())
+		vfseek(&g_imageFile, s->image_pos, SEEK_SET);
+	readMode            = (enum ReadMode)s->read_mode;
+	g_PsxCdHeadLba      = s->head_lba;
+	g_PsxCdHeadEpoch    = s->head_epoch;
+	g_isCdSectorDataRead = s->sector_read;
+}

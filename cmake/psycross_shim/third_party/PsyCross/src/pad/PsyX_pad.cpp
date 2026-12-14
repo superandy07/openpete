@@ -63,6 +63,45 @@ void	PsyX_Pad_UpdateGameControllerInput(PsyXController* controller, LPPADRAW pad
 static int PsyX_Pad_MergeAllControllers(LPPADRAW pad);
 static void PsyX_Pad_AdoptDevice(Sint32 deviceId);
 
+/* openpete overlay: the override channel and readbacks
+ * (cmake/psycross_shim/include/openpete_psycross_ext.h). The override globals
+ * are defined in openpete_psycross_shim.cpp. */
+extern "C" {
+extern unsigned short g_PsyX_Pad_InputOverride;
+extern unsigned char  g_PsyX_Pad_AnalogOverride[4];
+extern int            g_PsyX_Pad_OverrideActive;
+extern unsigned char (*g_PsyX_Pad_StickMap)(int value);
+}
+
+/* What the live decode last saw: whether any controller was attached, and
+ * whether a keyboard key was down (which puts the pad in digital mode, as the
+ * original's keyboard merge does). Written by the decode, read by the pad
+ * update, possibly on another thread: single ints, last value wins. */
+static volatile int s_p1AnyAttached = 0;
+static volatile int s_p1KeyboardActive = 0;
+
+/* What player 1's pad buffer held after the last update: the readback openpete
+ * records and run-ahead compares (PsyX_Pad_GetLastP1Bits). */
+static volatile unsigned short s_p1LastBits = 0xFFFF;
+static unsigned char s_p1LastAnalog[4] = { 128, 128, 128, 128 };
+static volatile int s_p1Ready = 0;
+
+static void psyx_pad_note_p1(LPPADRAW pad)
+{
+	s_p1LastBits = *(u_short*)pad->buttons;
+	memcpy(s_p1LastAnalog, pad->analog, 4);
+	s_p1Ready = 1;
+}
+
+/* SDL stick value to the PSX analog byte: openpete's selected stick response
+ * when it set one, else the original's linear map. */
+static inline u_char psyx_stick_byte(short v)
+{
+	if (g_PsyX_Pad_StickMap)
+		return g_PsyX_Pad_StickMap(v);
+	return (u_char)((v / 256) + 128);
+}
+
 /* The controller rumble follows: slot 0 by default, then whichever pad was last
  * actually used (button or stick). Rumble goes ONLY to this one, so a second
  * idle controller never buzzes. */
@@ -556,6 +595,35 @@ void PsyX_Pad_InternalPadUpdates()
 			int anyAttached;
 			pad = (LPPADRAW)controller->padData;
 
+			if (i == 0 && g_PsyX_Pad_OverrideActive)
+			{
+				/* openpete overlay: openpete decodes player 1 itself (its
+				 * bindings, recorded input, run-ahead's held sample, the
+				 * settings menu's claim) and hands the result over in the
+				 * override channel. Write it as it stands; reading the devices
+				 * here as well would let them fight it. The analog mode follows
+				 * the live decode's view of what is plugged in. */
+				pad->status = 0;
+				if (s_p1AnyAttached && !s_p1KeyboardActive)
+					pad->id = (g_cfg_controllerMovement == 1) ? 0x41 : 0x73;
+				else
+					pad->id = 0x41;
+				*(u_short*)pad->buttons = g_PsyX_Pad_InputOverride;
+				memcpy(pad->analog, g_PsyX_Pad_AnalogOverride, 4);
+
+				if (g_actBufTable[i] && g_actBufLen[i] > 0)
+				{
+					int a = g_activeControllerSlot;
+					if (a < 0 || a >= MAX_CONTROLLERS ||
+					    !g_controllers[a].gc || !SDL_GameControllerGetAttached(g_controllers[a].gc))
+						a = 0;
+					if (g_controllers[a].gc && SDL_GameControllerGetAttached(g_controllers[a].gc))
+						PsyX_Pad_Vibrate(0, a, g_actBufTable[i], g_actBufLen[i]);
+				}
+				psyx_pad_note_p1(pad);
+				continue;
+			}
+
 			if (i == 0)
 			{
 				// Player 1: any connected controller drives it (single-player).
@@ -609,6 +677,9 @@ void PsyX_Pad_InternalPadUpdates()
 
 				*(u_short*)pad->buttons &= kbInputs;
 			}
+
+			if (i == 0)
+				psyx_pad_note_p1(pad);
 		}
 	}
 
@@ -908,12 +979,74 @@ static int PsyX_Pad_MergeAllControllers(LPPADRAW pad)
 	}
 
 	*(u_short*)pad->buttons = buttons;
-	pad->analog[0] = (bestRX / 256) + 128;
-	pad->analog[1] = (bestRY / 256) + 128;
-	pad->analog[2] = (bestLX / 256) + 128;
-	pad->analog[3] = (bestLY / 256) + 128;
+	pad->analog[0] = psyx_stick_byte(bestRX);
+	pad->analog[1] = psyx_stick_byte(bestRY);
+	pad->analog[2] = psyx_stick_byte(bestLX);
+	pad->analog[3] = psyx_stick_byte(bestLY);
 	return 1;
 }
+
+/* ---- openpete overlay: the decode openpete's input layer calls ------------
+ * The same merge the pad update runs, written into the caller's word and axes
+ * instead of the game's pad buffer, so openpete can arbitrate (bindings,
+ * input lock, recorded input) before anything reaches the game. */
+extern "C" void PsyX_Pad_DecodeP1(unsigned short* bits, unsigned char axes[4])
+{
+	PADRAW tmp;
+	memset(&tmp, 0, sizeof(tmp));
+	tmp.buttons[0] = tmp.buttons[1] = 0xFF;
+	memset(tmp.analog, 128, 4);
+
+	const int any = PsyX_Pad_MergeAllControllers(&tmp);
+	if (!any)
+		memset(tmp.analog, 128, 4);   /* neutral, as openpete's centre */
+	u_short word = *(u_short*)tmp.buttons;
+
+	const u_short kb = PsyX_Pad_UpdateKeyboardInput();
+	const int kbActive = (g_activeKeyboardControllers & 1) && kb != 0xFFFF;
+	if (kbActive)
+		word &= kb;
+
+	s_p1AnyAttached = any;
+	s_p1KeyboardActive = kbActive;
+	if (bits) *bits = word;
+	if (axes) memcpy(axes, tmp.analog, 4);
+}
+
+extern "C" void PsyX_Pad_DecodeGamepad(void* gamepad, unsigned short* bits, unsigned char axes[4])
+{
+	SDL_GameController* cont = (SDL_GameController*)gamepad;
+	if (bits) *bits = 0xFFFF;
+	if (axes) memset(axes, 128, 4);
+	if (!cont || !SDL_GameControllerGetAttached(cont))
+		return;
+
+	/* Keep the hysteresis latch of the slot that owns this pad, if any. */
+	u_short scratch[2] = { 0xFFFF, 0xFFFF };
+	u_short* hyst = scratch;
+	for (int i = 0; i < MAX_CONTROLLERS; i++)
+		if (g_controllers[i].gc == cont) { hyst = g_controllers[i].hystWord; break; }
+
+	const u_short w1 = PsyX_Pad_BuildPadWord(cont, g_cfg_controllerMapping,  hyst[0]);
+	const u_short w2 = PsyX_Pad_BuildPadWord(cont, g_cfg_controllerMapping2, hyst[1]);
+	hyst[0] = w1;
+	hyst[1] = w2;
+	u_short word = w1 & w2;
+	if (g_cfg_disableDpadMovement)
+		word |= 0x10 | 0x40 | 0x80 | 0x20;
+	if (bits) *bits = word;
+	if (axes)
+	{
+		axes[0] = psyx_stick_byte(GetControllerButtonState(cont, g_cfg_controllerMapping.gc_axis_right_x));
+		axes[1] = psyx_stick_byte(GetControllerButtonState(cont, g_cfg_controllerMapping.gc_axis_right_y));
+		axes[2] = psyx_stick_byte(GetControllerButtonState(cont, g_cfg_controllerMapping.gc_axis_left_x));
+		axes[3] = psyx_stick_byte(GetControllerButtonState(cont, g_cfg_controllerMapping.gc_axis_left_y));
+	}
+}
+
+extern "C" unsigned short PsyX_Pad_GetLastP1Bits(void) { return s_p1LastBits; }
+extern "C" void PsyX_Pad_GetLastP1Analog(unsigned char axes[4]) { memcpy(axes, s_p1LastAnalog, 4); }
+extern "C" int PsyX_Pad_P1Ready(void) { return s_p1Ready && g_controllers[0].padData != NULL; }
 
 static u_short PsyX_Pad_BuildKbWord(const PsyXKeyboardMapping& mapping)
 {

@@ -45,10 +45,12 @@ float g_psyx_render_aspect_factor = 1.0f;
 void PsyX_SetDithering(int enable) { (void)enable; }
 
 /* ---- pad ---------------------------------------------------------------
- * TODO stage 2: openpete drives player 1 through the override channel
- * (recorded input, run-ahead, input lock) and decodes pads itself. Until
- * the pad code honours these, PsyCross reads the keyboard and gamepads
- * directly, and openpete's decode sees a neutral pad. */
+ * openpete decodes player 1 itself and stamps the result into the override
+ * channel below; the PsyX_pad.cpp overlay writes it into the game's pad
+ * buffer, and defines the decode (PsyX_Pad_DecodeP1, _DecodeGamepad) and the
+ * readbacks (PsyX_Pad_GetLastP1Bits, _GetLastP1Analog, _P1Ready).
+ * PsyX_Pad_GetGamepad stays empty: PsyCross keeps rumbling the pads itself,
+ * and openpete's own rumble driver stays off so the two never fight. */
 
 unsigned short g_PsyX_Pad_InputOverride = 0xFFFF;
 unsigned char  g_PsyX_Pad_AnalogOverride[4] = { 128, 128, 128, 128 };
@@ -56,22 +58,7 @@ int            g_PsyX_Pad_OverrideActive = 0;
 unsigned char (*g_PsyX_Pad_StickMap)(int value) = nullptr;
 void (*g_PsyX_Pad_ActuatorRegister)(int slot, unsigned char* table, int len) = nullptr;
 
-static void neutral_pad(unsigned short* bits, unsigned char axes[4])
-{
-	if (bits) *bits = 0xFFFF;                  /* active-low: nothing held */
-	if (axes) memset(axes, 128, 4);
-}
-
 void*          PsyX_Pad_GetGamepad(int slot) { (void)slot; return nullptr; }
-void           PsyX_Pad_DecodeP1(unsigned short* bits, unsigned char axes[4]) { neutral_pad(bits, axes); }
-void           PsyX_Pad_DecodeGamepad(void* gamepad, unsigned short* bits, unsigned char axes[4])
-{
-	(void)gamepad;
-	neutral_pad(bits, axes);
-}
-unsigned short PsyX_Pad_GetLastP1Bits(void) { return 0xFFFF; }
-void           PsyX_Pad_GetLastP1Analog(unsigned char axes[4]) { neutral_pad(nullptr, axes); }
-int            PsyX_Pad_P1Ready(void) { return 0; }
 
 /* ---- CD ----------------------------------------------------------------
  * PsyX_CDFS_SetMemRead / SetReadObserver are real, in the libcd.c overlay
@@ -80,11 +67,7 @@ int            PsyX_Pad_P1Ready(void) { return 0; }
 int g_cdXaStartLBA = 0;
 int g_cdXaStartVBL = 0;
 
-/* The CD command queue's state for savestates: none to save. */
-int  PsyX_CD_QueuePending(void) { return 0; }
-int  PsyX_CD_QueueStateSize(void) { return 0; }
-void PsyX_CD_QueueSnapshot(void* dst) { (void)dst; }
-void PsyX_CD_QueueRestore(const void* src) { (void)src; }
+/* The CD command queue and its savestate hooks are in the libcd.c overlay. */
 
 /* ---- XA ----------------------------------------------------------------
  * Real: XA-ADPCM streaming (the games' music and cutscene speech). The thunks
@@ -270,6 +253,12 @@ int xa_take_sector(int lba)
 
 } // namespace
 
+/* While openpete speculates (run-ahead, rewind replay), XA is not pumped and a
+ * start or stop leaves the live stream alone until the speculation ends; see
+ * the SPU state section below. */
+static int  spu_speculating(void);
+static void spu_note_xa_reset(void);
+
 void PsyX_XA_Start(int sector, int file, int chan)
 {
 	/* libspu's SpuInit leaves the SPU's CD audio input enabled, and games
@@ -283,7 +272,10 @@ void PsyX_XA_Start(int sector, int file, int chan)
 		a.cd.mix = SPU_ON;
 		PsyX_SPUSoftware_SetCommonAttr(&a);
 	}
-	PsyX_SPUAL_ResetXa();
+	if (spu_speculating())
+		spu_note_xa_reset();
+	else
+		PsyX_SPUAL_ResetXa();
 	memset(s_xa.hist, 0, sizeof(s_xa.hist));
 	s_xa.active = 1;
 	s_xa.cur = sector;
@@ -301,7 +293,10 @@ void PsyX_XA_Stop(void)
 	if (s_xa.active && xa_log_enabled())
 		fprintf(stderr, "[xa] stop at lba %d\n", s_xa.cur);
 	s_xa.active = 0;
-	PsyX_SPUAL_ResetXa();
+	if (spu_speculating())
+		spu_note_xa_reset();
+	else
+		PsyX_SPUAL_ResetXa();
 }
 
 int PsyX_XA_IsActive(void) { return s_xa.active; }
@@ -309,7 +304,7 @@ int PsyX_XA_IsActive(void) { return s_xa.active; }
 void PsyX_XA_PumpTo(int end_lba, long long head_f, int frames_per_lba)
 {
 	(void)head_f; (void)frames_per_lba;
-	if (!s_xa.active)
+	if (!s_xa.active || spu_speculating())
 		return;
 	if (xa_log_enabled() && (s_xa.pumps++ % 120) == 0) {
 		SpuCommonAttr a;
@@ -597,21 +592,215 @@ int  PsyX_SPUAL_DecodeSample(const unsigned char* adpcm, int len, short* out,
 	return n;
 }
 
-void PsyX_SPUAL_Speculate(int on, int commit) { (void)on; (void)commit; }
 void PsyX_SPUAL_StopOrphans(void) {}
 
-/* No SPU state in a savestate yet: a size of 0 saves none and restores none. */
-unsigned int PsyX_SPUAL_StateSize(void) { return 0; }
-int  PsyX_SPUAL_SnapshotState(void* dst, unsigned int size) { (void)dst; return size == 0 ? 0 : -1; }
-int  PsyX_SPUAL_RestoreState(const void* src, unsigned int size) { (void)src; return size == 0 ? 0 : -1; }
-int  PsyX_SPUAL_RestoreStateEx(const void* src, unsigned int size, int quiet_al)
-{
-	(void)src; (void)quiet_al;
-	return size == 0 ? 0 : -1;
+/* ---- SPU state: savestates, rewind and run-ahead ------------------------
+ * Real, for the software SPU (the default; OPENPETE_SPU_LEGACY=1 keeps the
+ * old backend, which saves nothing, as before).
+ *
+ * A state is the software core's record (voices, registers, reverb position,
+ * SPU-RAM heap; PsyX_SPUSoftware.cpp overlay), libspu's key-on bits (libspu.c
+ * overlay) and the XA stream's position, behind a small header. SPU RAM goes
+ * separately through the Mem calls, which openpete uses for state files only.
+ *
+ * Unlike tyscorp's PsyCross, this core is rendered by the audio thread as the
+ * device asks, not by the game's ticks. So speculation cannot render ahead
+ * and drop the frames; instead PsyX_SPUAL_Speculate(1) takes the core's lock,
+ * which stops the audio thread for the few milliseconds the speculated ticks
+ * take, and XA is not pumped meanwhile. Run-ahead (a speculation straight
+ * after a state save) also keeps a copy of the state and puts it back when the
+ * speculation is not adopted, before letting the audio thread go; the quiet
+ * rollback openpete makes next then has nothing left to do and is skipped.
+ * Restoring the saved record there instead would also undo the sound the
+ * device played in between, and repeat it. A rewind (a speculation straight
+ * after a restore) replays ticks that are the timeline, so it keeps them. */
+
+extern "C" {
+unsigned int PsyX_SPUSoftware_CoreStateSize(void);
+int  PsyX_SPUSoftware_CoreSave(void* dst, unsigned int size);
+int  PsyX_SPUSoftware_CoreRestore(const void* src, unsigned int size);
+unsigned int PsyX_SPUSoftware_CoreRamSize(void);
+int  PsyX_SPUSoftware_CoreRamSave(void* dst, unsigned int size);
+int  PsyX_SPUSoftware_CoreRamRestore(const void* src, unsigned int size);
+void PsyX_SPUSoftware_CoreLock(void);
+void PsyX_SPUSoftware_CoreUnlock(void);
+unsigned int PsyX_Libspu_GetKeyedOn(void);
+void PsyX_Libspu_SetKeyedOn(unsigned int bits);
 }
-unsigned int PsyX_SPUAL_MemSize(void) { return 0; }
-int  PsyX_SPUAL_SnapshotMem(void* dst, unsigned int size) { (void)dst; return size == 0 ? 0 : -1; }
-int  PsyX_SPUAL_RestoreMem(const void* src, unsigned int size) { (void)src; return size == 0 ? 0 : -1; }
+
+namespace {
+
+struct SpuStateHeader {
+	unsigned int magic;         /* 'OPSH' */
+	unsigned int version;
+	unsigned int keyed_on;
+	int xa_active, xa_cur, xa_file, xa_chan;
+	int xa_hist[2][2];
+};
+const unsigned int kSpuStateMagic = 0x4F505348u;
+const unsigned int kSpuStateVersion = 1u;
+
+enum SpuLastOp { SPU_OP_NONE, SPU_OP_SAVE, SPU_OP_RESTORE };
+
+struct SpuSpec {
+	int depth;                  /* nested Speculate(1) calls */
+	int runahead;               /* the outermost one keeps a copy to roll back */
+	int xa_reset_pending;       /* an XA start or stop while speculating */
+	int skip_quiet;             /* the next quiet restore was already applied */
+	SpuLastOp last_op;
+	unsigned char* backup;
+	unsigned int backup_size;
+} s_spec = { 0, 0, 0, 0, SPU_OP_NONE, nullptr, 0 };
+
+} // namespace
+
+static int  spu_speculating(void) { return s_spec.depth > 0; }
+static void spu_note_xa_reset(void) { s_spec.xa_reset_pending = 1; }
+
+namespace {
+
+bool software_spu()
+{
+	const char* legacy = getenv("OPENPETE_SPU_LEGACY");
+	return !(legacy && *legacy && *legacy != '0');
+}
+
+unsigned int spu_state_size()
+{
+	static const unsigned int size =
+		software_spu() ? (unsigned int)sizeof(SpuStateHeader) + PsyX_SPUSoftware_CoreStateSize() : 0u;
+	return size;
+}
+
+int spu_state_save(void* dst, unsigned int size)
+{
+	SpuStateHeader* h = (SpuStateHeader*)dst;
+	memset(h, 0, sizeof(*h));
+	h->magic = kSpuStateMagic;
+	h->version = kSpuStateVersion;
+	PsyX_SPUSoftware_CoreLock();
+	h->keyed_on = PsyX_Libspu_GetKeyedOn();
+	h->xa_active = s_xa.active;
+	h->xa_cur = s_xa.cur;
+	h->xa_file = s_xa.file;
+	h->xa_chan = s_xa.chan;
+	memcpy(h->xa_hist, s_xa.hist, sizeof(h->xa_hist));
+	const int rc = PsyX_SPUSoftware_CoreSave((unsigned char*)dst + sizeof(*h),
+	                                         size - (unsigned int)sizeof(*h));
+	PsyX_SPUSoftware_CoreUnlock();
+	return rc;
+}
+
+int spu_state_restore(const void* src, unsigned int size)
+{
+	const SpuStateHeader* h = (const SpuStateHeader*)src;
+	if (h->magic != kSpuStateMagic || h->version != kSpuStateVersion)
+		return -1;
+	PsyX_SPUSoftware_CoreLock();
+	const int rc = PsyX_SPUSoftware_CoreRestore((const unsigned char*)src + sizeof(*h),
+	                                            size - (unsigned int)sizeof(*h));
+	if (rc == 0) {
+		PsyX_Libspu_SetKeyedOn(h->keyed_on);
+		s_xa.active = h->xa_active;
+		s_xa.cur = h->xa_cur;
+		s_xa.file = h->xa_file;
+		s_xa.chan = h->xa_chan;
+		memcpy(s_xa.hist, h->xa_hist, sizeof(s_xa.hist));
+	}
+	PsyX_SPUSoftware_CoreUnlock();
+	return rc;
+}
+
+} // namespace
+
+void PsyX_SPUAL_Speculate(int on, int commit)
+{
+	if (!spu_state_size())
+		return;
+	if (on) {
+		if (s_spec.depth++ > 0)
+			return;
+		PsyX_SPUSoftware_CoreLock();
+		s_spec.xa_reset_pending = 0;
+		s_spec.runahead = s_spec.last_op == SPU_OP_SAVE;
+		if (s_spec.runahead) {
+			const unsigned int size = spu_state_size();
+			if (s_spec.backup_size != size) {
+				free(s_spec.backup);
+				s_spec.backup = (unsigned char*)malloc(size);
+				s_spec.backup_size = s_spec.backup ? size : 0;
+			}
+			if (!s_spec.backup || spu_state_save(s_spec.backup, size) != 0)
+				s_spec.runahead = 0;
+		}
+		return;
+	}
+	if (s_spec.depth == 0 || --s_spec.depth > 0)
+		return;
+	if (s_spec.runahead && !commit) {
+		/* Not adopted: the committed ticks will run these again. */
+		spu_state_restore(s_spec.backup, s_spec.backup_size);
+		s_spec.xa_reset_pending = 0;
+		s_spec.skip_quiet = 1;
+	} else if (s_spec.xa_reset_pending) {
+		/* The speculated ticks are the timeline: their XA start or stop
+		 * now reaches the stream. */
+		PsyX_SPUAL_ResetXa();
+		s_spec.xa_reset_pending = 0;
+	}
+	s_spec.runahead = 0;
+	PsyX_SPUSoftware_CoreUnlock();
+}
+
+unsigned int PsyX_SPUAL_StateSize(void) { return spu_state_size(); }
+
+int PsyX_SPUAL_SnapshotState(void* dst, unsigned int size)
+{
+	if (size != spu_state_size()) return -1;
+	s_spec.last_op = SPU_OP_SAVE;
+	s_spec.skip_quiet = 0;
+	if (size == 0) return 0;
+	return dst ? spu_state_save(dst, size) : -1;
+}
+
+int PsyX_SPUAL_RestoreStateEx(const void* src, unsigned int size, int quiet_al)
+{
+	if (size != spu_state_size()) return -1;
+	s_spec.last_op = SPU_OP_RESTORE;
+	if (size == 0) return 0;
+	if (quiet_al && s_spec.skip_quiet) {
+		s_spec.skip_quiet = 0;
+		return 0;
+	}
+	s_spec.skip_quiet = 0;
+	if (!src || spu_state_restore(src, size) != 0) return -1;
+	/* Frames already queued belong to the old position; the pump refills
+	 * from the restored one. */
+	PsyX_SPUAL_ResetXa();
+	return 0;
+}
+
+int PsyX_SPUAL_RestoreState(const void* src, unsigned int size)
+{
+	return PsyX_SPUAL_RestoreStateEx(src, size, 0);
+}
+
+unsigned int PsyX_SPUAL_MemSize(void)
+{
+	return software_spu() ? PsyX_SPUSoftware_CoreRamSize() : 0u;
+}
+
+int PsyX_SPUAL_SnapshotMem(void* dst, unsigned int size)
+{
+	if (size != PsyX_SPUAL_MemSize()) return -1;
+	return size == 0 ? 0 : PsyX_SPUSoftware_CoreRamSave(dst, size);
+}
+
+int PsyX_SPUAL_RestoreMem(const void* src, unsigned int size)
+{
+	if (size != PsyX_SPUAL_MemSize()) return -1;
+	return size == 0 ? 0 : PsyX_SPUSoftware_CoreRamRestore(src, size);
+}
 
 void PsyX_SPUAL_SetCapture(int on) { (void)on; }
 int  PsyX_SPUAL_CaptureActive(void) { return 0; }

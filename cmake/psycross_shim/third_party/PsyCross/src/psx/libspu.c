@@ -120,6 +120,11 @@ void SpuGetVoiceAttr(SpuVoiceAttr *arg)
 /* openpete: libspu's key-on bits, one per voice, as SpuSetKey left them. */
 static unsigned int s_keyed_on = 0;
 
+/* For savestates (openpete_psycross_shim.cpp): the bits are game-visible
+ * through SpuGetKeyStatus, so they roll back with the voices. */
+unsigned int PsyX_Libspu_GetKeyedOn(void) { return s_keyed_on; }
+void PsyX_Libspu_SetKeyedOn(unsigned int bits) { s_keyed_on = bits & 0xFFFFFF; }
+
 void SpuSetKey(int on_off, unsigned int voice_bit)
 {
 	PsyX_SPUAL_SetKey(on_off, voice_bit);
