@@ -3651,9 +3651,15 @@ function(openpete_add_warning_ratchet)
             COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/fences/warning_ratchet.py check
                     --database-path ${CMAKE_BINARY_DIR}/compile_commands.json)
     endif()
+    # A build-only clone (OPENPETE_NO_COMMITS, the macOS presets) passes the
+    # hook-arming check, as core/CMakeLists.txt does for the other fences.
+    set(_armed_env "")
+    if(OPENPETE_NO_COMMITS)
+        set(_armed_env ${CMAKE_COMMAND} -E env OPENPETE_NO_COMMITS=1)
+    endif()
     add_custom_target(openpete_warning_ratchet ALL
         COMMAND ${CMAKE_COMMAND} -E echo "Checking the warning ratchet..."
-        COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/fences/warning_ratchet.py check --armed
+        COMMAND ${_armed_env} python3 ${CMAKE_SOURCE_DIR}/scripts/fences/warning_ratchet.py check --armed
         ${_check}
         COMMENT "warning fence: the pre-commit hook calls it, and no -Wall -Wextra row rose"
         VERBATIM)
