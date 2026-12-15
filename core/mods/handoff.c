@@ -25,6 +25,7 @@
 
 #include "openpete_log.h"
 #include "openpete_state.h"
+#include "openpete_paths.h"  /* openpete_exe_path (macOS re-exec) */
 #include "openpete_fiber.h" /* openpete_frame */
 
 #include <stdio.h>
@@ -186,7 +187,13 @@ void openpete_handoff_poll(CPUState* cpu) OP_REQUIRES(sim) {
      * no reader and wedge as soon as it filled. It opens its own mirror
      * on the way up, carrying this run over to openpete.log.1. */
     openpete_log_file_close();
+#ifdef __APPLE__
+    /* No /proc on macOS: exec the file openpete_exe_path resolves. */
+    static char s_exe[1280];
+    if (openpete_exe_path(s_exe, sizeof s_exe) == 0) execv(s_exe, nv);
+#else
     execv("/proc/self/exe", nv);
+#endif
     /* Reached only when execv fails: the current process keeps running. */
     OPL_ERROR_F("handoff", "execv failed: continuing without handoff");
     free(nv);

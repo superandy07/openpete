@@ -26,6 +26,9 @@
   #include <sys/file.h>
   #include <time.h>
   #include <unistd.h>
+  #ifdef __APPLE__
+    #include <mach-o/dyld.h>
+  #endif
   #define OPP_MKDIR(p) mkdir((p), 0755)
   #define OPP_SEP '/'
   #define OPP_STAT stat
@@ -72,6 +75,14 @@ int openpete_exe_path(char* out, size_t cap) {
     if (wn == 0 || wn >= sizeof wbuf / sizeof wbuf[0]) return -1;
     if (WideCharToMultiByte(CP_ACP, 0, wbuf, -1, buf, (int)sizeof buf, NULL, NULL) <= 0)
         return -1;
+#elif defined(__APPLE__)
+    /* macOS has no /proc: dyld gives the path the program was started by,
+     * which may name a symlink or hold ".."; realpath resolves it to the
+     * file, as /proc/self/exe does on Linux. */
+    char raw[OPP_PATH_MAX];
+    uint32_t rn = (uint32_t)sizeof raw;
+    if (_NSGetExecutablePath(raw, &rn) != 0) return -1;
+    if (!realpath(raw, buf)) return -1;
 #else
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) return -1;

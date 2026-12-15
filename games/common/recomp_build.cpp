@@ -62,6 +62,9 @@
 #else
 #include <unistd.h>
 #include <limits.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 
@@ -87,7 +90,8 @@ struct Overlay {
 
 /** @brief Return the directory holding the running executable, with forward slashes.
  *
- * Read from GetModuleFileNameA on Windows and /proc/self/exe elsewhere.
+ * Read from GetModuleFileNameA on Windows, _NSGetExecutablePath on macOS and
+ * /proc/self/exe elsewhere.
  * @return The directory, or "." when the path cannot be read. */
 std::string exe_dir() {
 #ifdef _WIN32
@@ -95,6 +99,12 @@ std::string exe_dir() {
     DWORD len = GetModuleFileNameA(NULL, exe, sizeof exe);
     if (len > 0 && len < sizeof exe) {
         for (char* p = exe; *p; ++p) if (*p == '\\') *p = '/';
+        if (char* slash = strrchr(exe, '/')) { *slash = 0; return exe; }
+    }
+#elif defined(__APPLE__)
+    char raw[PATH_MAX], exe[PATH_MAX];
+    uint32_t rn = (uint32_t)sizeof raw;
+    if (_NSGetExecutablePath(raw, &rn) == 0 && realpath(raw, exe)) {
         if (char* slash = strrchr(exe, '/')) { *slash = 0; return exe; }
     }
 #else
