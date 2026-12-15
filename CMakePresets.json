@@ -69,6 +69,18 @@
       }
     },
     {
+      "name": "macos-arm64-one",
+      "displayName": "macOS Apple Silicon, single openpete program with launcher (all games)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/macos-arm64-one",
+      "cacheVariables": {
+        "CMAKE_PROJECT_openpete_INCLUDE": "${sourceDir}/cmake/presets/macos-arm64-one.cmake",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "11.0",
+        "CMAKE_PREFIX_PATH": "/opt/homebrew/opt/openal-soft;/opt/homebrew"
+      }
+    },
+    {
       "name": "wasm",
       "displayName": "WebAssembly via Emscripten (browser)",
       "generator": "Ninja",
@@ -131,6 +143,10 @@
     {
       "name": "macos-arm64",
       "configurePreset": "macos-arm64"
+    },
+    {
+      "name": "macos-arm64-one",
+      "configurePreset": "macos-arm64-one"
     },
     {
       "name": "wasm",

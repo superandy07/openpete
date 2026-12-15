@@ -10,6 +10,7 @@ set(CMAKE_BUILD_TYPE RelWithDebInfo)
 openpete_preset_default(OPENPETE_FUNC_TRACE OFF)
 # Static: each game's recompiled code links into its own executable
 # (games/<game>/openpete-<tag>). The shared arm loads <tag>-recomp.so
-# (games/common/recomp_attach_shared.c), while CMake names a macOS shared
-# library .dylib, so shared linkage needs a port of its own first.
+# (games/common/recomp_attach_shared.c); openpete_game.cmake gives macOS
+# modules the .so suffix and -undefined dynamic_lookup. The macos-arm64-one
+# preset builds that single-program layout.
 openpete_preset_default(OPENPETE_RECOMP_LINKAGE static)

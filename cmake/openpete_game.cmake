@@ -113,11 +113,11 @@
 
 include(${CMAKE_SOURCE_DIR}/cmake/openpete_mod_sdk.cmake)
 
-# One executable links every game: shared linkage, on Linux and MinGW (MSVC
-# links one static executable per game). Set in every directory that
+# One executable links every game: shared linkage, on Linux, macOS and MinGW
+# (MSVC links one static executable per game). Set in every directory that
 # includes this file.
 if(OPENPETE_RECOMP_LINKAGE STREQUAL "shared"
-   AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR MINGW))
+   AND (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE OR MINGW))
     set(OPENPETE_ONE_EXECUTABLE ON)
 else()
     set(OPENPETE_ONE_EXECUTABLE OFF)
@@ -208,6 +208,10 @@ function(_openpete_game_exe_link EXE)
     endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(${EXE} PRIVATE -rdynamic)
+    elseif(APPLE)
+        # Mach-O executables export their globals already; -export_dynamic
+        # keeps them exported under LTO too, for the modules' host imports.
+        target_link_options(${EXE} PRIVATE -Wl,-export_dynamic)
     endif()
     if(MINGW)
         # A distribution build links the GUI subsystem, so no console window
@@ -622,7 +626,15 @@ function(openpete_add_game GAME_ID)
             # this CMake-built .so/.dll is a dev artifact and gets no LTO
             # even when the preset turns IPO on globally.
             INTERPROCEDURAL_OPTIMIZATION OFF)
-        if(NOT WIN32)
+        if(APPLE)
+            # Mach-O's two-level namespace already binds the module's own
+            # references inside it; its host imports resolve at dlopen
+            # against the executable's exports. The loader
+            # (recomp_attach_shared.c) looks for <tag>-recomp.so on every
+            # Unix, so the module keeps that name rather than .dylib.
+            target_link_options(${_module} PRIVATE -undefined dynamic_lookup)
+            set_target_properties(${_module} PROPERTIES SUFFIX ".so")
+        elseif(NOT WIN32)
             # Bind module-internal references internally, matching PE
             # semantics (no cross-image preemption), and leave the
             # module->host imports to resolve at dlopen against the exe's
@@ -1039,10 +1051,13 @@ function(openpete_link_games)
     else()
         # Each module's imports against the one executable; the forwarders
         # are every linked game's, since the executable defines them all.
-        foreach(_t _m IN ZIP_LISTS _tags _modules)
-            _openpete_game_shared_link_elf(${_t} openpete ${_m}
-                ${CMAKE_BINARY_DIR}/gen/${_t}_module_imports.stamp ${_headers})
-        endforeach()
+        # The check reads ELF symbol tables, so it runs on Linux only.
+        if(NOT APPLE)
+            foreach(_t _m IN ZIP_LISTS _tags _modules)
+                _openpete_game_shared_link_elf(${_t} openpete ${_m}
+                    ${CMAKE_BINARY_DIR}/gen/${_t}_module_imports.stamp ${_headers})
+            endforeach()
+        endif()
     endif()
 
     # The include-path invariant, before the executable links.
