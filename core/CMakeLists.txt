@@ -990,6 +990,14 @@ if(NOT CMAKE_HOST_WIN32)
     # compile database (and the OPENPETE_GAMES of the CMakeCache.txt beside
     # it), so a build directory outside build/linux-release is scored as
     # configured.
+    # OPENPETE_NO_COMMITS: a build-only clone (the macOS presets) passes the
+    # three hook-arming checks below as the scripts' OPENPETE_NO_COMMITS=1
+    # allows; a clone that commits leaves it OFF and arms its hook.
+    set(OPENPETE_NO_COMMITS OFF CACHE BOOL "This clone builds and never commits: skip the pre-commit hook arming checks")
+    set(_openpete_armed_env "")
+    if(OPENPETE_NO_COMMITS)
+        set(_openpete_armed_env ${CMAKE_COMMAND} -E env OPENPETE_NO_COMMITS=1)
+    endif()
     get_filename_component(_openpete_bindir_name "${CMAKE_BINARY_DIR}" NAME)
     set(_openpete_complexity_check "")
     if(_openpete_bindir_name STREQUAL "linux-release")
@@ -1000,7 +1008,7 @@ if(NOT CMAKE_HOST_WIN32)
     endif()
     add_custom_target(openpete_complexity_ratchet ALL
         COMMAND ${CMAKE_COMMAND} -E echo "Checking the complexity ratchet..."
-        COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/fences/complexity_ratchet.py check --armed
+        COMMAND ${_openpete_armed_env} python3 ${CMAKE_SOURCE_DIR}/scripts/fences/complexity_ratchet.py check --armed
         ${_openpete_complexity_check}
         COMMENT "complexity fence: the pre-commit hook is armed, and no function's excess rose"
         VERBATIM)
@@ -1019,7 +1027,7 @@ if(NOT CMAKE_HOST_WIN32)
     endif()
     add_custom_target(openpete_doc_ratchet ALL
         COMMAND ${CMAKE_COMMAND} -E echo "Checking the documentation ratchet..."
-        COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/fences/doc_ratchet.py check --armed
+        COMMAND ${_openpete_armed_env} python3 ${CMAKE_SOURCE_DIR}/scripts/fences/doc_ratchet.py check --armed
         ${_openpete_doc_check}
         COMMENT "documentation fence: the pre-commit hook calls it, and every function is documented or has a row"
         VERBATIM)
@@ -1040,7 +1048,7 @@ if(NOT CMAKE_HOST_WIN32)
     endif()
     add_custom_target(openpete_thread_roles ALL
         COMMAND ${CMAKE_COMMAND} -E echo "Checking thread-role ownership..."
-        COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/fences/thread_roles.py check --armed
+        COMMAND ${_openpete_armed_env} python3 ${CMAKE_SOURCE_DIR}/scripts/fences/thread_roles.py check --armed
         ${_openpete_roles_check}
         COMMENT "thread-role fence: the pre-commit hook calls it, and the changed TUs pass clang -Wthread-safety and the binding table"
         VERBATIM)

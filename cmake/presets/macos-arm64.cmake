@@ -18,3 +18,6 @@ openpete_preset_default(OPENPETE_RECOMP_LINKAGE static)
 # compile sources of tyscorp's private PsyCross that the public
 # SlickAmogus/PsyCross this build uses does not have.
 openpete_preset_default(OPENPETE_BUILD_TESTS OFF)
+# This Mac builds and never commits (commits are made elsewhere): skip the
+# fences' pre-commit hook arming checks rather than fail the build.
+openpete_preset_default(OPENPETE_NO_COMMITS ON)
