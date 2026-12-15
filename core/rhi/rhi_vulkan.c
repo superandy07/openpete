@@ -14142,6 +14142,12 @@ void rhi_bind_depth_tex_pair(rhi_device *dev, rhi_texture *depth_rt, rhi_texture
     bind_view_pair(dev, depth_rt->rt_depth_sample_view, tex->view, set);
 }
 
+void rhi_bind_tex_pair(rhi_device *dev, rhi_texture *a, rhi_texture *b, uint32_t set)
+{
+    if (!dev->frame_active || !a || !b) return;
+    bind_view_pair(dev, a->view, b->view, set);
+}
+
 void rhi_bind_depth_rt_quad(rhi_device *dev, rhi_texture *a, rhi_texture *b, uint32_t set)
 {
     if (!dev->frame_active || !a || !b || !a->rt_depth_sample_view || !b->rt_depth_sample_view)

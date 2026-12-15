@@ -3503,6 +3503,19 @@ void rhi_bind_vram2(rhi_device *dev, rhi_texture *tex);
  * @param set Descriptor set index in the bound pipeline's layout. */
 void rhi_bind_depth_tex_pair(rhi_device *dev, rhi_texture *depth_rt, rhi_texture *tex,
                              uint32_t set);
+/** @brief Bind a pair set at `set` holding two plain textures' views (binding 0: `a`, binding 1: `b`).
+ *
+ * The stand-in for a pair set a draw must hold but never samples, such as
+ * the launcher preview's terrain key sets 1 and 7: MoltenVK binds every set
+ * a shader declares at draw time and faults on one never bound, where other
+ * drivers let an unsampled set stay unbound. Both images must be in
+ * shader-read layout. Does nothing outside a frame or when either texture is
+ * NULL.
+ * @param dev Device whose current frame records the bind.
+ * @param a Texture supplying binding 0.
+ * @param b Texture supplying binding 1.
+ * @param set Descriptor set index in the bound pipeline's layout. */
+void rhi_bind_tex_pair(rhi_device *dev, rhi_texture *a, rhi_texture *b, uint32_t set);
 /** @brief Bind a quad set at `set`: the sampled depth and colour of `a` (bindings 0 and 1), then of `b` (bindings 2 and 3).
  *
  * The actor key set of the key-resolve and material layouts: the flat actor

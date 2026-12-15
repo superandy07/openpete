@@ -5262,6 +5262,11 @@ static int tc_preview_bind(openpete_tercache_preview_gpu *g, int pipe, int i, co
     if (rhi_bind_texture_storage(g->dev, g->dummy, g->store,
                                  (uint32_t)(OPTC_PREV_REC_WORDS * sizeof(uint32_t)), 4, 0) != 0)
         return -1;
+    /* Sets 1 and 7 (the terrain and actor key images) take the 1x1 stand-in:
+     * the preview contests no keys, so no fragment samples them, but terrain.frag
+     * declares them and MoltenVK faults at the draw on a declared set left unbound. */
+    rhi_bind_tex_pair(g->dev, g->dummy, g->dummy, 1);
+    rhi_bind_tex_pair(g->dev, g->dummy, g->dummy, 7);
     rhi_ubo_bind_at(g->dev, g->b[i].ubo, 5, 0);
     rhi_ubo_bind_at(g->dev, g->b[i].ubo, 6, 1);
     tc_push(g->dev, pc);
