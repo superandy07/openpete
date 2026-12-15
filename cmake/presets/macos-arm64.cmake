@@ -14,3 +14,7 @@ openpete_preset_default(OPENPETE_FUNC_TRACE OFF)
 # modules the .so suffix and -undefined dynamic_lookup. The macos-arm64-one
 # preset builds that single-program layout.
 openpete_preset_default(OPENPETE_RECOMP_LINKAGE static)
+# Host unit tests off: several (spual_interp_test, spu_envelope_test, ...)
+# compile sources of tyscorp's private PsyCross that the public
+# SlickAmogus/PsyCross this build uses does not have.
+openpete_preset_default(OPENPETE_BUILD_TESTS OFF)
