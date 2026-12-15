@@ -461,8 +461,11 @@ int  openpete_sched_anchor_target(uint32_t record, uint32_t* target_out);
  * next anchor stamp. A read with a recorded completion is asynchronous when
  * a waited VSync entered between its issue and completion: the completion
  * is deferred to its VBLANK. Otherwise it is synchronous and completes at
- * the later of its completion and the bound, since the VBLs up to the next
- * event are the tick's own work after the read. A read with no completion
+ * the later of its completion and the earlier of the bound and the entry
+ * of the reference's first VSync call of any mode after the completion
+ * clock, when that call lies past record 0: the VBLs up to there are the
+ * tick's own work after the read, and that call is the game's next counter
+ * sample. A read with no completion
  * callback on the game completes synchronously at the bound, or at its
  * issue when there is none.
  * @param sectors Sectors openpete issued.
@@ -665,7 +668,9 @@ int  openpete_sched_vblpos_read_gate(uint32_t addr, uint32_t* target_out);
 /** @brief Consume the `.vblpos` rows whose entry openpete did not reach before an anchor or a wait.
  *
  * At an anchor (bound 0) the rows of every record before the current one
- * are consumed; at a wait charging to bound, the rows whose VBLANK is at or
+ * are consumed, and the current record's rows whose first entry is the
+ * anchor itself (the interrupt landed before the anchor's hash); at a wait
+ * charging to bound, the rows whose VBLANK is at or
  * below it. Each consumed row ahead of the position counts as late, each
  * at or behind it as covered. Inside a load window nothing is consumed.
  * @param bound The wait's target VBLANK, or 0 at an anchor.

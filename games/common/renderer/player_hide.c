@@ -23,6 +23,7 @@
 
 #include "renderer/player_hide.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 
 #include "renderer/env_knob.h"
 #include "game_layout.h"
@@ -237,24 +238,30 @@ static void ph_type_report(void) {
     if (!player_hide_census_on()) return;
     static const char* const k_owner[3] = { "other", "player", "sparx" };
     for (int o = 0; o < 3; o++) {
-        fprintf(stderr, "[player-hide-types] %s:", k_owner[o]);
+        char line[48 + 256 * 15];   /* header, then at most 256 type counts */
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[player-hide-types] %s:", k_owner[o]);
         for (int t = 0; t < 256; t++)
-            if (s_type_hist[o][t]) fprintf(stderr, " %02X=%u", t, s_type_hist[o][t]);
-        fputc('\n', stderr);
+            if (s_type_hist[o][t]) op_appendf(line, sizeof line, &ln, " %02X=%u", t, s_type_hist[o][t]);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
 }
 
 /** @brief Print the counts accumulated for s_cnt_vbl as one line, then clear them. */
 static void ph_census_flush(void) {
     if (s_cnt_vbl < 0) return;
-    fprintf(stderr, "[player-hide f=%d] hide=%d entered=%u/%u tagged=%u/%u/%u", s_cnt_vbl,
+    char line[160 + PH_CAT_N * 48];   /* header, then per category its counts and its hash */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[player-hide f=%d] hide=%d entered=%u/%u tagged=%u/%u/%u", s_cnt_vbl,
             player_hide_active(), s_entered[1], s_entered[2],
             s_tagged[0], s_tagged[1], s_tagged[2]);
     for (int c = 0; c < PH_CAT_N; c++)
-        fprintf(stderr, " %s=%u/%u", k_cat_name[c], s_cnt[c][0], s_cnt[c][1]);
-    fputs(" hash", stderr);
-    for (int c = 0; c < PH_CAT_N; c++) fprintf(stderr, " %08X", s_hash[c]);
-    fputc('\n', stderr);
+        op_appendf(line, sizeof line, &ln, " %s=%u/%u", k_cat_name[c], s_cnt[c][0], s_cnt[c][1]);
+    op_appendf(line, sizeof line, &ln, " hash");
+    for (int c = 0; c < PH_CAT_N; c++) op_appendf(line, sizeof line, &ln, " %08X", s_hash[c]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
     memset(s_cnt, 0, sizeof s_cnt);
     for (int c = 0; c < PH_CAT_N; c++) s_hash[c] = PH_FNV_BASIS;
     s_cnt_vbl = -1;

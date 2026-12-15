@@ -4,6 +4,7 @@
 
 #include "renderer/native_gte.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "game_layout.h"           /* cam.base, sin_table */
 #include "openpete_native_render.h"
 #include "renderer/orchestrator.h" /* openpete_native_interp_pos */
@@ -20,13 +21,16 @@ int ngte_census_on;
 static void ngte_census_print(void) {
     OP_ROLE_ASSERT(sim);
     static const char* site[NGTE_SITE_N] = { "raw_sat", "gte_sat", "part_cap", "moby_near", "terrain_unr" };
-    fprintf(stderr, "[fov-census]");
+    char line[256 + NGTE_SITE_N * 64];   /* one count pair per site, then the totals */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[fov-census]");
     for (int i = 0; i < NGTE_SITE_N; i++)
-        fprintf(stderr, " %s=%lu/eff%lu", site[i], ngte_census.hit[i], ngte_census.eff[i]);
-    fprintf(stderr, " sxy_bound=%lu bb_untagged=%lu reveal_admitted=%lu"
+        op_appendf(line, sizeof line, &ln, " %s=%lu/eff%lu", site[i], ngte_census.hit[i], ngte_census.eff[i]);
+    op_appendf(line, sizeof line, &ln, " sxy_bound=%lu bb_untagged=%lu reveal_admitted=%lu"
                     " reveal_spec_solo=%lu\n",
             ngte_census.sxy_bound, ngte_census.bb_untagged, ngte_census.reveal_admitted,
             ngte_census.reveal_spec_solo);
+    fprintf(stderr, "%s", line);
 }
 /** @brief Latches OPENPETE_FOV_CENSUS on the first call.
  *

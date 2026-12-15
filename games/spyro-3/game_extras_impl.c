@@ -454,8 +454,8 @@ static const openpete_park_site_t k_replay_sites[] = {
  * is_gameplay_live: a level overlay resident (loadStage -1) with game.state
  * in gameplay. Title, loading, fade-in and the exit transition report "not
  * live", which keeps the in-memory snapshot users (rewind keyframes,
- * runahead) out of them. The extra savestate payload is the shared thunk
- * layer's latch pack. */
+ * runahead) out of them. is_level_resident: loadStage -1 alone. The extra
+ * savestate payload is the shared thunk layer's latch pack. */
 const openpete_game_runtime_t spyro3_game_runtime = {
     .identity             = &spyro3_game_identity,
     .layout               = &spyro3_game_layout,
@@ -475,6 +475,7 @@ const openpete_game_runtime_t spyro3_game_runtime = {
     .state_extra_save     = psyq_thunk_state_save,
     .state_extra_load     = psyq_thunk_state_extra_load,
     .is_gameplay_live     = spyro3_skip_gameplay_live,
+    .is_level_resident    = spyro3_skip_level_resident,
     .set_skip_to_level    = spyro3_skip_set,
     .resolve_level_arg    = spyro3_level_resolve,
     .set_skip_to_cutscene = spyro3_set_skip_to_cutscene,

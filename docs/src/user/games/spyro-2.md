@@ -51,7 +51,7 @@ The [dev overlay](../help/glossary.md#dev-overlay)'s **Level warp** moves
 to any of these levels during play
 ([Dev overlay](../playing/dev-overlay.md#level-warp)).
 
-`--skip-to-area`<!-- id: flag:--skip-to-area --> has no Spyro 2 targets:
+{{ flag("flag:--skip-to-area") }}<!-- id: flag:--skip-to-area --> has no Spyro 2 targets:
 every value prints "Spyro 2: Ripto's Rage! has no --skip-to-area targets".
 
 ## Cutscenes
@@ -74,7 +74,7 @@ C. With no value, or an unknown name, it prints the list.
 
 ## Cheats
 
-Spyro 2 has no cheats in OpenPete: `--cheats`<!-- id: flag:--cheats -->
+Spyro 2 has no cheats in OpenPete: {{ flag("flag:--cheats") }}<!-- id: flag:--cheats -->
 with any value stops the launch with exit status 3.
 
 ## Mods
@@ -96,7 +96,7 @@ every difference.
 - The default window is 640x432<!-- id: knob:window -->, twice the game's
   drawn area.
 - Level loads complete without an added wait by default
-  (`--load-delay`<!-- id: flag:--load-delay --> default
-  `0`<!-- id: knob:load_delay -->).
+  ({{ flag("flag:--load-delay") }}<!-- id: flag:--load-delay --> default
+  `{{ default("knob:load_delay", "spyro-2") }}`<!-- id: knob:load_delay -->).
 - The default renderer is the native Vulkan renderer, `vk`, as on every
   game.

@@ -21,6 +21,7 @@
 
 #include "feature_registry.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "psx_runtime_internal.h"
 #include "openpete_native_render.h"
 #include "openpete_psx.h"
@@ -1985,23 +1986,28 @@ static void recdbg_epoch_line(const openpete_interp_snapshot_t* curr, int ring_r
     for (int f = 0; f < PLAYER_REC_FEEDERS; f++)
         if (s_obs[f].n + s_obs[f].over > s_max_calls[f]) s_max_calls[f] = s_obs[f].n + s_obs[f].over;
     const rec_list_t* L = &s_store[0].list;
-    fprintf(stderr, "[recdbg f=%u e=%u] calls m=%d s=%d f=%d spec=%u led=%d@%u cap=%u epochs_vbl=%d ring=%d recchg=%d "
+    /* Header, REC_OBS_MAX positions, then the pair list and each auxiliary
+     * list of at most PLAYER_REC_MAX entries. */
+    char line[512 + REC_OBS_MAX * 48 + (1 + PLAYER_AUX_FEEDERS) * (16 + PLAYER_REC_MAX * 16)];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[recdbg f=%u e=%u] calls m=%d s=%d f=%d spec=%u led=%d@%u cap=%u epochs_vbl=%d ring=%d recchg=%d "
             "mm=%d/%d/%d mdelta=%.0f B=%.0f sep=%.0f store=%d pos=",
             openpete_feed_key_now(), s_epochs, m->n + m->over, s_obs[1].n + s_obs[1].over, s_obs[2].n + s_obs[2].over,
             s_spec_refused_epoch, s_led_fires_epoch ? s_led.n : 0, s_led_fires_epoch ? s_led.frame : 0u,
             s_cap_refused_epoch, s_epochs_this_vbl, ring_rolled, rec_changed,
             mm[0], mm[1], mm[2], model_delta, B, sep, L->n);
     for (int k = 0; k < m->n; k++)
-        fprintf(stderr, "%s(%d,%d,%d)c%u", k ? ";" : "", m->pos[k][0], m->pos[k][1], m->pos[k][2], m->cf[k]);
-    fprintf(stderr, " pairs=");
+        op_appendf(line, sizeof line, &ln, "%s(%d,%d,%d)c%u", k ? ";" : "", m->pos[k][0], m->pos[k][1], m->pos[k][2], m->cf[k]);
+    op_appendf(line, sizeof line, &ln, " pairs=");
     for (int k = 0; k < L->n; k++)
-        fprintf(stderr, "%s%d%s", k ? "," : "", L->r[k].pair, L->r[k].drawn ? "" : "p");
+        op_appendf(line, sizeof line, &ln, "%s%d%s", k ? "," : "", L->r[k].pair, L->r[k].drawn ? "" : "p");
     for (int a = 0; a < PLAYER_AUX_FEEDERS; a++) {
-        fprintf(stderr, " %s=", aux_label[a]);
+        op_appendf(line, sizeof line, &ln, " %s=", aux_label[a]);
         for (int j = 0; j < L->naux[a]; j++)
-            fprintf(stderr, "%s%d%s", j ? "," : "", L->aux[a][j].model, L->aux[a][j].drawn ? "" : "p");
+            op_appendf(line, sizeof line, &ln, "%s%d%s", j ? "," : "", L->aux[a][j].model, L->aux[a][j].drawn ? "" : "p");
     }
-    fputc('\n', stderr);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
     s_prev_model = *m;
 }
 

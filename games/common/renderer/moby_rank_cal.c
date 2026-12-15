@@ -23,6 +23,7 @@
 
 #include "renderer/moby_rank_cal.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "renderer/moby_rank.h"
 #include "game_layout.h"
 #include "openpete_fiber.h"          /* openpete_frame */
@@ -247,25 +248,29 @@ static int cal_pair(const moby_rank_cal_in_t* in, int a, int b, int* agree)
 
 static const cal_ot_t* s_T;   /* the table of the current run */
 
-/** @brief Prints one triangle of a disagreeing pair to stderr: its key fields, its integer points and its prim's.
+/** @brief Appends one triangle of a disagreeing pair to a line: its key fields, its integer points and its prim's.
  *
+ * @param line The line being built.
+ * @param cap The line's size in bytes.
+ * @param ln The bytes already in line; advanced by the append.
  * @param in The feed pass.
  * @param f The triangle, which carries a paint position. */
-static void cal_print_face(const moby_rank_cal_in_t* in, int f)
+static void cal_append_face(char* line, size_t cap, size_t* ln, const moby_rank_cal_in_t* in, int f)
 {
     const int16_t* q = in->isxy[f];
     int p = s_pos[f] - 1;
-    fprintf(stderr, " [%d: bk=%d q2=%d fk=%08X %d,%d %d,%d %d,%d | prim wb=%d nv=%d", f,
-            MOBY_OTK_BUCKET(in->otk[f]), (in->otk[f] & MOBY_OTK_Q2) != 0, in->fkey[f],
-            q[0], q[1], q[2], q[3], q[4], q[5], s_T->wb[p], s_T->nv[p]);
-    for (int k = 0; k < s_T->nv[p]; k++) fprintf(stderr, " %d,%d", s_T->x[p][k], s_T->y[p][k]);
-    fputc(']', stderr);
+    op_appendf(line, cap, ln, " [%d: bk=%d q2=%d fk=%08X %d,%d %d,%d %d,%d | prim wb=%d nv=%d", f,
+               MOBY_OTK_BUCKET(in->otk[f]), (in->otk[f] & MOBY_OTK_Q2) != 0, in->fkey[f],
+               q[0], q[1], q[2], q[3], q[4], q[5], s_T->wb[p], s_T->nv[p]);
+    for (int k = 0; k < s_T->nv[p]; k++) op_appendf(line, cap, ln, " %d,%d", s_T->x[p][k], s_T->y[p][k]);
+    op_appendf(line, cap, ln, "]");
 }
 
 /** @brief Tallies one triangle pair and, at level 2, prints a disagreeing pair to stderr.
  *
  * Nothing is counted when cal_pair does not compare the pair. A disagreement
- * is printed only when OPENPETE_MOBY_RANK_CAL is 2 or more.
+ * is printed only when OPENPETE_MOBY_RANK_CAL is 2 or more, as one line
+ * written with one call.
  * @param in The feed pass.
  * @param a The first triangle.
  * @param b The second triangle.
@@ -278,12 +283,15 @@ static void cal_tally_pair(const moby_rank_cal_in_t* in, int a, int b, cal_tally
     if (!cal_pair(in, a, b, &ag)) return;
     t->cmp++; t->agree += ag;
     if (ag || moby_rank_cal_on() < 2) return;
-    fprintf(stderr, "[rank-cal-dis] vbl=%u pass=%s kind=%s m=%08X a=%d b=%d rank=%d,%d ot=%d,%d",
-            openpete_frame, in->pass, kind, in->moby[a], a, b, in->rank[a], in->rank[b],
-            s_pos[a], s_pos[b]);
-    cal_print_face(in, a);
-    cal_print_face(in, b);
-    fputc('\n', stderr);
+    char line[768];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[rank-cal-dis] vbl=%u pass=%s kind=%s m=%08X a=%d b=%d rank=%d,%d ot=%d,%d",
+               openpete_frame, in->pass, kind, in->moby[a], a, b, in->rank[a], in->rank[b],
+               s_pos[a], s_pos[b]);
+    cal_append_face(line, sizeof line, &ln, in, a);
+    cal_append_face(line, sizeof line, &ln, in, b);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Tallies the same-moby pairs of the triangles [i0, i1): contested pairs and all pairs.

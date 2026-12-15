@@ -7,6 +7,8 @@
 #include "mod_glsl.h"
 #include "openpete_log.h"
 
+#include <stdatomic.h>
+
 static _Thread_local unsigned long long* t_link_trace;
 static _Thread_local unsigned long long (*t_link_clock)(void);
 void openpete_mod_link_trace_set(unsigned long long* rec, unsigned long long (*clock)(void)) {
@@ -27,7 +29,6 @@ int openpete_mod_link_trace_io(int on) {
 #include <glslang/Public/resource_limits_c.h>
 #endif
 
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,7 +40,16 @@ int openpete_mod_glsl_stage_from_path(const char* path) {
     return -1;
 }
 
+static _Atomic(openpete_mod_glsl_read_hook_fn) s_read_hook;
+
+void openpete_mod_glsl_read_hook_set(openpete_mod_glsl_read_hook_fn fn) {
+    atomic_store_explicit(&s_read_hook, fn, memory_order_release);
+}
+
 char* openpete_mod_glsl_read_file(const char* path, size_t* len_out) {
+    const openpete_mod_glsl_read_hook_fn hook = atomic_load_explicit(&s_read_hook, memory_order_acquire);
+    char* const served = hook ? hook(path, len_out) : NULL;
+    if (served) return served;
     unsigned long long* const rec = t_link_io ? openpete_mod_link_trace_rec() : NULL;
     unsigned long long t = rec ? openpete_mod_link_trace_now() : 0;
 #define READ_STEP(ph) do { if (rec) { const unsigned long long n_ = openpete_mod_link_trace_now(); \

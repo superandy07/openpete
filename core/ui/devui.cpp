@@ -2569,7 +2569,6 @@ static const lay_row k_lay_display[] = {
     { LAY_ROW,    nullptr, { "aspect" } },
     { LAY_ONOFF,  nullptr, { "render_fps" }, nullptr, nullptr, 0,
       "Interpolation", 60 },
-    { LAY_ROW,    nullptr, { "interp" } },
     { LAY_ROW,    nullptr, { "fov" } },
     { LAY_ROW,    nullptr, { "ssaa" } },
     { LAY_ROW,    nullptr, { "vsync" } },
@@ -2666,6 +2665,9 @@ static const char *const k_lay_hidden[] = {
     /* Reached through their keys (speed_up/speed_down, rewind, quit) and
      * the mod host controls. */
     "freecam_speed", "rewind_hold", "quit",
+    /* Reached through its key (host.interp_toggle); the Interpolation box
+     * above Render FPS sets whether interpolation runs at all. */
+    "interp",
     /* Drawn as buttons beside Save settings. */
     "screenshot", "bug_report",
     /* Drawn by the fill-tag inspector's panel and by each custom level's

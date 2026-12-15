@@ -35,6 +35,7 @@
 #include "openpete_fiber.h"
 #include "openpete_env_rows.h"
 #include "openpete_gte.h"
+#include "openpete_log.h"
 #include "psx_runtime_internal.h"
 
 #include "psx/gtereg.h"
@@ -132,9 +133,8 @@ int trace_init() {
                  "RT00,RT01,RT02,RT10,RT11,RT12,RT20,RT21,RT22,"
                  "OFX,OFY,H,DQA,DQB,MAC0,MAC1,MAC2,MAC3,IR0,IR1,IR2,IR3,"
                  "SZ0,SZ1,SZ2,SZ3,SXY0,SXY1,SXY2,RGB0,RGB1,RGB2,FLAG,PC\n");
-    std::fprintf(stdout, "[GTE-TRACE] writing to %s frames [%u,%u) ops=0x%llX\n", path, g_trace.lo, g_trace.hi,
-                 (unsigned long long)g_trace.ops);
-    std::fflush(stdout);
+    openpete_log_stdoutf("[GTE-TRACE] writing to %s frames [%u,%u) ops=0x%llX\n", path, g_trace.lo, g_trace.hi,
+                         (unsigned long long)g_trace.ops);
     return 1;
 }
 
@@ -196,8 +196,7 @@ void trace_op(const CPUState* cpu, uint32_t cmd, const uint32_t* pre_d, const ui
     if (openpete_frame >= g_trace.hi) {
         std::fclose(g_trace.fp);
         g_trace.fp = nullptr;
-        std::fprintf(stdout, "[GTE-TRACE] window closed at frame %u\n", openpete_frame);
-        std::fflush(stdout);
+        openpete_log_stdoutf("[GTE-TRACE] window closed at frame %u\n", openpete_frame);
         return;
     }
     const uint32_t fn = fn_of(cmd);

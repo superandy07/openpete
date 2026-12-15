@@ -29,7 +29,7 @@ and loading screens are [fast-forwarded](../help/glossary.md#fast-forward) behin
 sound muted, until the level is playable. `--skip-to-level` with no value,
 or an unknown name, prints this list.
 
-`--skip-to-area` <!-- id: flag:--skip-to-area --> enters a level's sub-area
+{{ flag("flag:--skip-to-area") }} <!-- id: flag:--skip-to-area --> enters a level's sub-area
 in Spyro 3. Spyro the Dragon has no sub-area targets: the flag refuses every
 value and the program does not start.
 

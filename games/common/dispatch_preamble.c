@@ -3,6 +3,7 @@
 
 #include "dispatch_preamble.h"
 #include "freecam_game.h"
+#include "guest_cover.h"
 #include "openpete_mods.h"
 #include "openpete_modsave.h"
 #include "psyq/psyq_game_hooks.h"
@@ -12,6 +13,10 @@
 
 int game_dispatch_preamble(CPUState* cpu, uint32_t addr,
                            game_dispatch_verdict_fn verdict) {
+    /* OPENPETE_GUEST_COVER: counts the entry ahead of every arm that can
+     * end the call. Off: one pointer test. */
+    guest_cover_state_t* const cover = guest_cover_active();
+    if (cover) guest_cover_note(cover, addr);
     /* Debug free camera (F): while engaged it drives the camera in place of
      * the game's camera follow and suppresses it and the player update.
      * Inactive: one bool test. */

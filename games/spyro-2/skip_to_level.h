@@ -65,4 +65,34 @@ void spyro2_skip_on_tick(CPUState* cpu, uint32_t frame_counter);
  * @return 1 when gameplay is live, else 0. */
 int spyro2_skip_gameplay_live(CPUState* cpu);
 
+/** @brief Reports whether g_LoaderState (0x80066EEC) reads -1, a level overlay resident.
+ *
+ * @param cpu The guest CPU state.
+ * @return 1 when the loader state reads -1, else 0. */
+int spyro2_skip_level_resident(CPUState* cpu);
+
+/** @brief Marks visited the home world of every guidebook page up to the one the guidebook opens on, as far as each page's cursor search needs.
+ *
+ * Runs on a --skip-to-level arrival's playable edge, or on a theater
+ * --skip-to-cutscene row's return to Dragon Shores. The guidebook's Up/Down
+ * handler (func_800176A4, 0x80018848-0x800188B4) steps the cursor through the page
+ * until it lands on an entry whose D_8006B084 byte is nonzero and has no
+ * other exit, and Left moves to the previous page unchecked, so a page with
+ * no visited level spins forever. Play reaches a page only after entering
+ * the home worlds of the pages before it, each the first entry of its page;
+ * the level load (func_8001C734, 0x8001C784) is the byte's only writer and
+ * stores 1. Every page before the open page gets its home world marked. The
+ * open page lists the current level, which its load marked, except Dragon
+ * Shores (index 27), which no page lists: an open page with no visited
+ * entry gets its home world marked too. An open page with a visited entry
+ * keeps its home world's byte as the load left it: leaving Glimmer with
+ * Summer Forest's byte clear is the game's own route to a story cutscene.
+ * Only home worlds are marked: a level intro row's target is none, and
+ * Summer Forest (page 0's home) is marked only from a level on a later page,
+ * so the intro row's unvisited test and the exit row's Summer Forest test
+ * from Glimmer read the bytes the level loads left.
+ * @param cpu The guest CPU state.
+ * @param target The level number, for the log line. */
+void spyro2_skip_mark_progress(CPUState* cpu, int target);
+
 #endif

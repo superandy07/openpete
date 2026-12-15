@@ -72,32 +72,40 @@ static const log_snapshot_t* snapshot_load(void) {
 /** @brief Flush f's stdio buffer, then write b[0..n) to f's descriptor in one call, retrying only a short or interrupted write.
  *
  * The flush keeps text an earlier fprintf left in a buffered stream ahead
- * of b. On Windows _write takes the descriptor's lock for the whole call
- * and, on a text-mode descriptor, translates each LF to CR LF as fprintf
- * would; a translated text up to 1024 bytes leaves in one WriteFile. A
- * stream with no descriptor (a detached Windows stderr) drops b, as
- * fprintf on it does. */
+ * of b. Both steps run under f's stream lock (_lock_file on Windows,
+ * flockfile on POSIX), which every stdio call on f holds for its whole
+ * duration, so b never lands inside a line another thread is printing:
+ * MinGW's fprintf on an unbuffered stream writes the line in pieces while
+ * it holds that lock. Both locks are recursive, so a caller already
+ * holding f's lock does not deadlock. On Windows _write also takes the
+ * descriptor's lock for the whole call and, on a text-mode descriptor,
+ * translates each LF to CR LF as fprintf would; a translated text up to
+ * 1024 bytes leaves in one WriteFile. A stream with no descriptor (a
+ * detached Windows stderr) drops b, as fprintf on it does. */
 static void write_whole(FILE* f, const char* b, size_t n) {
-    fflush(f);
 #if defined(_WIN32)
+    _lock_file(f);
+    fflush(f);
     const int fd = _fileno(f);
-    if (fd < 0) return;
-    while (n > 0) {
+    while (fd >= 0 && n > 0) {
         const int w = _write(fd, b, (unsigned)n);
-        if (w <= 0) return;
+        if (w <= 0) break;
         b += w;
         n -= (size_t)w;
     }
+    _unlock_file(f);
 #else
+    flockfile(f);
+    fflush(f);
     const int fd = fileno(f);
-    if (fd < 0) return;
-    while (n > 0) {
+    while (fd >= 0 && n > 0) {
         const ssize_t w = write(fd, b, n);
         if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) return;
+        if (w <= 0) break;
         b += w;
         n -= (size_t)w;
     }
+    funlockfile(f);
 #endif
 }
 

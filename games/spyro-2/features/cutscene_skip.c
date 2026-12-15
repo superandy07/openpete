@@ -88,6 +88,7 @@
 #include "openpete_log.h"
 #include "features/guest_call.h"  /* game_guest_call: a host-initiated guest call */
 #include "psx_runtime_internal.h" /* CPUState + its read/write callbacks */
+#include "spyro-2/skip_to_level.h"  /* spyro2_skip_mark_progress */
 
 #include <stdint.h>
 #include <stdio.h>
@@ -245,6 +246,9 @@ void spyro2_cutscene_skip_arm(int id) {
 
 int  spyro2_cutscene_skip_watching(void) { return s_watching; }
 void spyro2_cutscene_skip_finish(void)   { s_watching = 0; }
+int  spyro2_cutscene_skip_defers_progress(void) {
+    return s_row && s_row->route == ROUTE_THEATER;
+}
 
 /* A story row plays with D_800698F4 == k, an exit row with D_800698F4 == the
  * k of its entry field; a level row with StartCutscene's slot and entry words
@@ -429,10 +433,12 @@ static void exit_hook(CPUState* cpu, const cutscene_t* r) {
     complete_and_leave(cpu, r);
 }
 
-/** @brief Logs a story row's return to Dragon Shores after its release and ends the return watch.
+/** @brief Marks the guidebook progress on a story row's return to Dragon Shores, logs it and ends the return watch.
  *
- * The return is level 65 resident again with D_800681C8 4. Reads guest RAM
- * only.
+ * The return is level 65 resident again with D_800681C8 4. The level skip
+ * deferred the marks to here (spyro2_cutscene_skip_defers_progress); the
+ * theater's func_80019230 call has read the remap bytes by now, and play
+ * that reaches Dragon Shores has entered every home world.
  * @param cpu The guest CPU state. */
 static void watch_return(CPUState* cpu) {
     if (cpu->read_word(ADDR_LOADER_STATE) != LOADER_RESIDENT ||
@@ -443,6 +449,7 @@ static void watch_return(CPUState* cpu) {
     OPL_INFO_F("skip-to-cutscene", "%s: returned to Dragon Shores at "
                "frame=%u key=%u", s_row ? s_row->name : "?", openpete_frame,
                openpete_feed_key_now());
+    spyro2_skip_mark_progress(cpu, (int)THEATER_LEVEL);
 }
 
 static void (*const k_hooks[])(CPUState*, const cutscene_t*) = {

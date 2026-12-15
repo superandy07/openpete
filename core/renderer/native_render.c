@@ -16,6 +16,7 @@
 
 #include "openpete_fiber.h"  /* openpete_feed_key_now: instrument line labels */
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "openpete_psx.h"    /* openpete_loop_anchor_ticks: the game tick a scene's render belongs to */
 #include "openpete_native_render.h"
 #include "openpete_present_thread.h"
@@ -1506,12 +1507,15 @@ static void scene_pos_sig_report(int canonical) OP_REQUIRES_SHARED(sim)
         }
     }
     extern unsigned openpete_frame;
-    fprintf(stderr, "[scene-pos] f=%u leg=%s", openpete_frame, canonical ? "CANON" : "inter");
+    char line[1024];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[scene-pos] f=%u leg=%s", openpete_frame, canonical ? "CANON" : "inter");
     static const char *names[14] = { "WORLD", "ACTOR", "HUD", "PLAYER", "OVERLAY", "HUD_PANEL", "HUD3D",
                                      "PORTAL_CYC", "PORTAL_MASK", "PORTAL_GUARD", "SKY", "WORLD_FILL", "SHADOW", "ACTOR_FRONT" };
     for (int c = 0; c < 14; c++)
-        fprintf(stderr, " %s=%016llx/%d", names[c], (unsigned long long)h[c], n[c]);
-    fprintf(stderr, " BURST=%016llx/%d\n", (unsigned long long)hb, nb);
+        op_appendf(line, sizeof line, &ln, " %s=%016llx/%d", names[c], (unsigned long long)h[c], n[c]);
+    op_appendf(line, sizeof line, &ln, " BURST=%016llx/%d\n", (unsigned long long)hb, nb);
+    fprintf(stderr, "%s", line);
 }
 
 void openpete_native_scene_sig_report(int canonical) OP_REQUIRES_SHARED(sim)
@@ -4166,19 +4170,22 @@ static void fbwin_census(const char* kind, double alpha) OP_REQUIRES_SHARED(sim)
     float xlo = 0.0f, xhi = 512.0f;
     openpete_native_widescreen_x_bounds(&xlo, &xhi);
     const float fs = 16.0f / (xhi - xlo);
-    fprintf(stderr, "[fbwin key=%u f=%u %s alpha=%.3f t=%.3f] world=%d held_area=%d held_replay=%d disp=%d,%d snapidx=%d texel_space=%d",
+    char line[1024];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[fbwin key=%u f=%u %s alpha=%.3f t=%.3f] world=%d held_area=%d held_replay=%d disp=%d,%d snapidx=%d texel_space=%d",
             openpete_feed_key_now(), s_scene_frame, kind, alpha,
             (double)openpete_interp_present_now() / 1e6, world, s_held_area, s_held_replay,
             s_geom_in[0], s_geom_in[1], idx, texel_space);
     static const char* const name[2] = { "snap", "cell" };
     for (int c = 0; c < 2; c++) {
-        if (!n[c]) { fprintf(stderr, " %s=0", name[c]); continue; }
-        fprintf(stderr, " %s=%d[%.1f,%.1f,%.1f,%.1f w16=%.2f h16=%.2f fx16=%.2f..%.2f]", name[c], n[c],
+        if (!n[c]) { op_appendf(line, sizeof line, &ln, " %s=0", name[c]); continue; }
+        op_appendf(line, sizeof line, &ln, " %s=%d[%.1f,%.1f,%.1f,%.1f w16=%.2f h16=%.2f fx16=%.2f..%.2f]", name[c], n[c],
                 b[c][0], b[c][1], b[c][2], b[c][3],
                 (b[c][2] - b[c][0]) * 16.0f / (float)dw, (b[c][3] - b[c][1]) * 16.0f / (float)dh,
                 (b[c][0] - xlo) * fs, (b[c][2] - xlo) * fs);
     }
-    fprintf(stderr, " space=%s\n", fbwin_space((const float (*)[4])b, n, xlo, xhi));
+    op_appendf(line, sizeof line, &ln, " space=%s\n", fbwin_space((const float (*)[4])b, n, xlo, xhi));
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Commit the feed-time accumulation as this tick's carry set, in emission order.
@@ -5466,7 +5473,9 @@ static void carry_census_flush(const carry_census_t* cz, int carried, int paired
     static uint32_t s_frame = 0xFFFFFFFFu;
     static int s_ix = 0;
     if (s_scene_frame != s_frame) { s_frame = s_scene_frame; s_ix = 0; }
-    fprintf(stderr, "[carrycensus vbl=%u present=%d alpha=%.3f] carried=%d paired=%d"
+    char line[1024];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[carrycensus vbl=%u present=%d alpha=%.3f] carried=%d paired=%d"
                     " lerped=%d far_both=%d uv_mismatch=%d crossed=%d static_moved=%d"
                     " runs=%d runs_lerped=%d runs_snapped_disagree=%d"
                     " runs_segmented=%d segments_lerped=%d ambiguous_lerp=%d nearer_twin=%d",
@@ -5474,14 +5483,19 @@ static void carry_census_flush(const carry_census_t* cz, int carried, int paired
             cz->lerped, cz->far_both, cz->uv_mismatch, cz->crossed, cz->static_moved,
             st->runs, st->lerped, st->disagree, st->segmented, st->segs,
             cz->ambiguous, cz->nearer_twin);
-    if (cz->lerped == 0) { fprintf(stderr, " NO-ENGAGEMENT\n"); return; }
-    fprintf(stderr, " worst=%.2f cat=%d seq=%u %s%s%sprev=(%.1f,%.1f)"
+    if (cz->lerped == 0) {
+        op_appendf(line, sizeof line, &ln, " NO-ENGAGEMENT\n");
+        fprintf(stderr, "%s", line);
+        return;
+    }
+    op_appendf(line, sizeof line, &ln, " worst=%.2f cat=%d seq=%u %s%s%sprev=(%.1f,%.1f)"
                     " curr=(%.1f,%.1f) applied=(%.1f,%.1f)\n",
             cz->worst, cz->worst_cat, cz->worst_seq,
             cz->worst_far ? "FAR-BOTH " : "", cz->worst_uvmm ? "UV-MISMATCH " : "",
             cz->worst_cross ? "CROSSED " : "",
             cz->worst_p[0], cz->worst_p[1], cz->worst_c[0], cz->worst_c[1],
             cz->worst_a[0], cz->worst_a[1]);
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Return the overlay's sub-tick alpha from its own capture cadence.
@@ -5599,11 +5613,14 @@ static void carry_probe_summary(int paired) OP_REQUIRES_SHARED(sim) {
             y0 = fminf(y0, q->v[k].sy); y1 = fmaxf(y1, q->v[k].sy);
         }
     }
-    fprintf(stderr, "[apply f=%u sort=%d] n=%d paired=%d seq=%u..%u zero=%d"
+    char line[512];   /* header, then at most 16 category counts */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[apply f=%u sort=%d] n=%d paired=%d seq=%u..%u zero=%d"
                     " bbox=[%.0f,%.0f]x[%.0f,%.0f] cats:", s_scene_frame, seq_sort_on(),
             s_overlay_carry_n, paired, lo, hi, nz, x0, x1, y0, y1);
-    for (int c = 0; c < 16; c++) if (cat[c]) fprintf(stderr, " %d=%d", c, cat[c]);
-    fprintf(stderr, "\n");
+    for (int c = 0; c < 16; c++) if (cat[c]) op_appendf(line, sizeof line, &ln, " %d=%d", c, cat[c]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Print the composed carry's summary, and on the probe's own frame every entry, under OPENPETE_APPLY_PROBE.
@@ -22576,14 +22593,17 @@ static void pc_ring_audit(int kind, int tc_drawn)
     s_ra.compared++;
     if (!mask) return;
     s_ra.shortfall++;
-    fprintf(stderr, "[ring-audit] #%u stamp=%08x short:", s_pc.total, sl->stamp);
+    char line[64 + 16 * 32 + 40];   /* header, at most 16 families, the cache term */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[ring-audit] #%u stamp=%08x short:", s_pc.total, sl->stamp);
     for (int f = 0; f < 16; f++) {
         if (!(mask & (1u << f))) continue;
         s_ra.fam[f]++;
-        fprintf(stderr, " fam%d=%u/%u", f, n[f], sl->fam_n[f]);
+        op_appendf(line, sizeof line, &ln, " fam%d=%u/%u", f, n[f], sl->fam_n[f]);
     }
-    if (mask & (1u << 16)) { s_ra.fam[16]++; fprintf(stderr, " tercache=%d/%d", tc_drawn, sl->tc_built); }
-    fputc('\n', stderr);
+    if (mask & (1u << 16)) { s_ra.fam[16]++; op_appendf(line, sizeof line, &ln, " tercache=%d/%d", tc_drawn, sl->tc_built); }
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Print the OPENPETE_PRESENT_TRACE line of one composed present.
@@ -25458,11 +25478,13 @@ static void render_frame_common(uint64_t record_pts_us, bool have_ref)
     NR_PROF_END();   /* render.setup */
 
     /* Present-path step trace (OPENPETE_LOAD_CENSUS=1): bisects a present that
-     * never returns (the freeze-point hang) to the exact call. Terse; one
-     * letter per step: B=begin_frame done, C=compose done, S=swapchain blit
-     * done, E=end_frame done. A truncated sequence names the hung call. */
+     * never returns (the freeze-point hang) to the exact call. One whole line
+     * per step, flushed: B=begin_frame done, C=compose done, S=swapchain blit
+     * done, E=end_frame done. The last letter printed for a present names
+     * the step after which it hung. */
     static int s_ptrace = -1;
     if (s_ptrace < 0) { const char* e = op_envrow_get("OPENPETE_LOAD_CENSUS"); s_ptrace = (e && *e && *e != '0'); }
+    unsigned pt_f = 0;   /* the present's scene frame, read at step B */
 
     const int pt_on = openpete_phase_timers_on();
     uint64_t pt_t0 = pt_on ? openpete_phase_now_us() : 0, pt_t1;
@@ -25504,7 +25526,7 @@ static void render_frame_common(uint64_t record_pts_us, bool have_ref)
     { OP_PROF_ACCUM_SCOPE("upl.hdfold");   openpete_native_hdfold_flush(); }
     rhi_gpu_zone_end(s_nr.dev);
     if (pt_on) { pt_t1 = openpete_phase_now_us(); openpete_phase_add(OPPT_GPU_SYNC, pt_t1 - pt_t0); pt_t0 = pt_t1; }
-    if (s_ptrace) { fprintf(stderr, "[ptrace f=%u] B", scene_frame_pub()); fflush(stderr); }
+    if (s_ptrace) { pt_f = scene_frame_pub(); fprintf(stderr, "[ptrace f=%u] B\n", pt_f); fflush(stderr); }
     /* Shared WORLD-opaque depth pre-pass (its own render pass) - must record
      * before every consumer pass; one raster serves rtt/SSAA/offscreen alike. */
     NR_PROF_BEGIN("render.prepass");
@@ -25568,7 +25590,7 @@ static void render_frame_common(uint64_t record_pts_us, bool have_ref)
     }
     if (pt_on) { pt_t1 = openpete_phase_now_us(); openpete_phase_add(OPPT_COMPOSE, pt_t1 - pt_t0); pt_t0 = pt_t1;
                  openpete_phase_set_count(OPPC_TRIS, ps_ntri()); }
-    if (s_ptrace) { fprintf(stderr, "C"); fflush(stderr); }
+    if (s_ptrace) { fprintf(stderr, "[ptrace f=%u] C\n", pt_f); fflush(stderr); }
 
     NR_PROF_BEGIN("render.tail");   /* blit, recording, thumbnails */
     if (s_stage_target < 0) {
@@ -25576,7 +25598,7 @@ static void render_frame_common(uint64_t record_pts_us, bool have_ref)
         rhi_blit_to_swapchain(s_nr.dev);
         rhi_gpu_zone_end(s_nr.dev);
     }
-    if (s_ptrace) { fprintf(stderr, "S"); fflush(stderr); }
+    if (s_ptrace) { fprintf(stderr, "[ptrace f=%u] S\n", pt_f); fflush(stderr); }
 
     /* --record: capture the on-screen native frame via the async ring (no-op
      * unless recording is active). MUST run before end_frame, while this frame
@@ -25609,7 +25631,7 @@ static void render_frame_common(uint64_t record_pts_us, bool have_ref)
     if (pt_on) { pt_t1 = openpete_phase_now_us(); openpete_phase_add(OPPT_GPU_SYNC, pt_t1 - pt_t0);
                  openpete_phase_set_count(OPPC_DRAWS, (int)rhi_draw_calls(s_nr.dev));
                  phase_present_done(); }
-    if (s_ptrace) { fprintf(stderr, "E\n"); fflush(stderr); }
+    if (s_ptrace) { fprintf(stderr, "[ptrace f=%u] E\n", pt_f); fflush(stderr); }
 
     /* Marker for the rendering thread: under eager production it never closes a
      * present, so this is where its accumulator buckets become one span per

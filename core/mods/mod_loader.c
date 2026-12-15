@@ -46,6 +46,7 @@
 #include "mod_bus.h"          /* bus table, snapshot, key table */
 #include "mod_host_control.h"  /* host-control entries, host hooks, restore */
 #include "mod_prepare.h"       /* the off-thread prepare of a live enable */
+#include "mod_link_prefetch.h"  /* the link-cache prefetch started at load */
 #include "mod_shader_stamp.h"  /* openpete_mod_shader_list_dir_sorted */
 #include "openpete_osd.h"
 #include "../host/texture_pack.h"   /* texpack_fog_shift */
@@ -7342,6 +7343,18 @@ void openpete_mods_register_key_defaults(const openpete_options_t* opts) {
     mod_fvec_free(&refs);
 }
 
+/** @brief Start the link-cache prefetch over every enabled mod's directory (openpete_mod_link_prefetch_start), so the first member-set sync reads its link caches from memory. */
+static void mods_link_prefetch_start(void) {
+    const int n = mod_count();
+    const char** dirs = n > 0 ? (const char**)calloc((size_t)n, sizeof *dirs) : NULL;
+    if (!dirs) return;
+    int k = 0;
+    for (int i = 0; i < n; i++)
+        if (atomic_load(&mod_at(i)->enabled)) dirs[k++] = mod_at(i)->dir;
+    openpete_mod_link_prefetch_start(dirs, k);
+    free(dirs);
+}
+
 int openpete_mods_init(const openpete_options_t* opts) {
     /* The game descriptor is fixed from here on (openpete_mods_set_game_desc). */
     s_mods_init_ran = 1;
@@ -7587,6 +7600,7 @@ int openpete_mods_init(const openpete_options_t* opts) {
     mod_fvec_free(&tc.topo);
     mod_fvec_free(&pending);
     mod_fvec_free(&refs);
+    mods_link_prefetch_start();
     /* After every boot entry: arms the save records, sizes the key's block
      * by the parsed mod table and runs the duplicate save-override check. */
     openpete_modsave_on_mods_init();

@@ -28,6 +28,7 @@
 
 #include "feature_registry.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "renderer/shadow.h"
 #include "renderer/native_gte.h"    /* shared GTE float-mirror math */
 #include "psx_runtime_internal.h"   /* full CPUState (gte_data, read_word, ..) */
@@ -1582,11 +1583,14 @@ static void shadow_moby_compare(CPUState* cpu) OP_REQUIRES(sim) {
                 shadow_prim* pr = &s_gte[p];
                 if (!(pr->textured && pr->nv == 3)) continue;
                 moshtri* m = &s_mosh[q];
-                fprintf(stderr, "  tri[%d]", q);
+                char line[512];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "  tri[%d]", q);
                 for (int k = 0; k < 3; k++)
-                    fprintf(stderr, "  v%d nat=(%.2f,%.2f) gte=(%.0f,%.0f)",
+                    op_appendf(line, sizeof line, &ln, "  v%d nat=(%.2f,%.2f) gte=(%.0f,%.0f)",
                             k, m->sx[k], m->sy[k], pr->x[k], pr->y[k]);
-                fprintf(stderr, "\n");
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
                 q++;
             }
         }

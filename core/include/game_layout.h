@@ -1006,14 +1006,15 @@ typedef struct game_layout {
         uint32_t prop_state_addr;
         uint32_t prop_state_scene;
 
-        /* The door-effect class: the stars and swirl the game draws in front
-         * of a sub-area door, whose black plate is terrain the effect lies
-         * behind in true depth. The native key contest draws this class by
-         * the game's ordering-table key against terrain, so it paints over
-         * the plate where its key sorts in front, as the ordering table does
-         * (moby_class_draws_by_key in games/common/renderer/moby.c), under
-         * its game.state values. cls 0: no class draws by key. */
-        game_moby_cls_state_t key_order;
+        /* Key-order classes: the first `key_order_n` entries name classes,
+         * each under its game.state values, that the native key contest
+         * draws by the game's ordering-table key against terrain, so a face
+         * paints over terrain where its key sorts in front, as the ordering
+         * table does (moby_class_draws_by_key in
+         * games/common/renderer/moby.c): a class whose authored bias sorts
+         * it in front of terrain it lies behind in true depth. */
+        game_moby_cls_state_t key_order[4];
+        int                   key_order_n;
 
         /* The terrain-order class: a class the game draws under terrain that
          * lies behind it in true depth, while the moby's state byte (the

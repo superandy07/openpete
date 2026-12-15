@@ -82,6 +82,9 @@ tests/golden/*/psxtrace-*
 # The card fixture is the fork's export of the card it formats, written by
 # scripts/capture_psx_oracle_ds.sh --card-export.
 tests/golden/*/card-*.mcd
+# Soak-oracle sessions (tests/harness/soak_oracle.sh bless): the recording,
+# fixture and reference capture of each session; generated, never committed.
+tests/golden/*/soak/
 
 # Golden images are generated: a golden's verdict is its committed digest
 # manifest, and the images live in the per-user store

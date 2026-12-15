@@ -80,6 +80,27 @@ int spyro3_skip_level_picked(void);
  * @return 1 when both hold, else 0. */
 int spyro3_skip_gameplay_live(CPUState* cpu);
 
+/** @brief Report whether loadStage (0x8006C518) reads -1, a level overlay resident.
+ *
+ * @param cpu The guest CPU state.
+ * @return 1 when loadStage reads -1, else 0. */
+int spyro3_skip_level_resident(CPUState* cpu);
+
+/** @brief Presses Cross on alternating ticks while the picked level waits on its entry speech.
+ *
+ * Applies once the level skip has picked its target, with loadStage
+ * 0x8006C518 resident, game.state 0x8006E344 1 (speech) and currentLevel
+ * 0x8006C5BC the given level. On even frame_counter values it requests Cross
+ * for one yield (openpete_pad_inject), so the guest reads a press on every
+ * second tick and a release between, each press an edge the speech's wait
+ * reads. A route that needs game.state 0 on a level whose first visit opens
+ * a speech calls it while it waits.
+ * @param cpu The guest CPU state.
+ * @param level The level whose speech is pressed through.
+ * @param frame_counter The openpete_frame counter before the tick.
+ * @return 1 while the level is in its speech, else 0. */
+int spyro3_skip_speech_press(CPUState* cpu, int level, uint32_t frame_counter);
+
 /** @brief Makes the attract demo's own end store: the demo-end flag 0x8006C7E4 = 1.
  *
  * func_80050F18 sets the flag once the recording's fade-out completes and,

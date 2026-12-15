@@ -3,6 +3,7 @@
 
 #include "openpete_ident_audit.h"
 #include "openpete_env_rows.h"
+#include "openpete_log.h"
 
 #include "openpete_fiber.h"          /* openpete_frame / openpete_canon_tick */
 #include "openpete_interp.h"         /* present-target override, tick stamps */
@@ -113,8 +114,7 @@ void openpete_ident_audit_present(void *cpu, unsigned vbl, unsigned tick,
     }
 
     /* (4) One line per tick - the harness's only required output. */
-    printf("[ident-audit f=%u tick=%u px=%u maxch=%d]\n", vbl, tick, diff_px, maxch);
-    fflush(stdout);
+    openpete_log_stdoutf("[ident-audit f=%u tick=%u px=%u maxch=%d]\n", vbl, tick, diff_px, maxch);
 
     if (s_rows_n == s_rows_cap) {
         size_t cap = s_rows_cap ? s_rows_cap * 2 : 1024;
@@ -165,17 +165,16 @@ static void audit_report(void)
     memcpy(sorted, s_rows, s_rows_n * sizeof(*sorted));
     qsort(sorted, s_rows_n, sizeof(*sorted), row_cmp_px_asc);
 
-    printf("[ident-audit] ticks=%zu exact=%llu (%.2f%%) p50=%u p90=%u max=%u\n",
-           s_rows_n, (unsigned long long)s_exact,
-           100.0 * (double)s_exact / (double)s_rows_n,
-           pct(sorted, s_rows_n, 0.50), pct(sorted, s_rows_n, 0.90),
-           sorted[s_rows_n - 1].px);
+    openpete_log_stdoutf("[ident-audit] ticks=%zu exact=%llu (%.2f%%) p50=%u p90=%u max=%u\n",
+                         s_rows_n, (unsigned long long)s_exact,
+                         100.0 * (double)s_exact / (double)s_rows_n,
+                         pct(sorted, s_rows_n, 0.50), pct(sorted, s_rows_n, 0.90),
+                         sorted[s_rows_n - 1].px);
 
     qsort(sorted, s_rows_n, sizeof(*sorted), row_cmp_px_desc);
     size_t worst = s_rows_n < 10 ? s_rows_n : 10;
     for (size_t i = 0; i < worst; i++)
-        printf("[ident-audit worst] f=%u tick=%u px=%u maxch=%d\n",
-               sorted[i].vbl, sorted[i].tick, sorted[i].px, sorted[i].maxch);
-    fflush(stdout);
+        openpete_log_stdoutf("[ident-audit worst] f=%u tick=%u px=%u maxch=%d\n",
+                             sorted[i].vbl, sorted[i].tick, sorted[i].px, sorted[i].maxch);
     free(sorted);
 }

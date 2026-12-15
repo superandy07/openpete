@@ -111,7 +111,7 @@ camera and Spyro's own update are frozen and the camera flies:
 through five speeds; the camera starts at the middle one and keeps the
 chosen speed for the rest of the session. The speeds are numbered 0
 (slowest) to 4 (fastest) <!-- id: knob:freecam_speed home -->; the first is
-2 <!-- id: knob:freecam_speed -->.
+{{ default("knob:freecam_speed") }} <!-- id: knob:freecam_speed -->.
 
 Turning the free camera off returns the camera to the game.
 

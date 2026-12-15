@@ -15,6 +15,7 @@
 #include "host_hotkeys.h"
 #include "host_input_tick.h"
 #include "host_state_ops.h"
+#include "soak_stop.h"
 
 #include "openpete_fiber.h"
 #include "openpete_boot_timing.h"
@@ -510,10 +511,13 @@ static const char* psxtrace_exit_reason(const openpete_options_t* opts) OP_REQUI
 const char* host_exit_reason(const host_session_t* S) OP_REQUIRES(sim)
 {
     const openpete_options_t* opts = S->opts;
+    soak_level_rows_tick();
     const char* trace = psxtrace_exit_reason(opts);
     if (run_shutdown_flagged()) return "user-quit";
     if (trace) return trace;
     if (g_game.done) return "game-returned";
+    const char* soak = soak_stop_reason();
+    if (soak) return soak;
     if (frame_limit_due(opts)) return "frame-limit";
     /* --record-frames: the capture window has closed. Stop here rather
      * than at the next frame/tick boundary so the clip ends on exactly the
@@ -795,7 +799,7 @@ int run_host_loop(const openpete_options_t* opts) OP_REQUIRES(sim)
     }
 
     host_trace_loop_end(S.exit_reason);
-    return host_session_close(&S, OPENPETE_EXIT_OK);
+    return host_session_close(&S, soak_stop_refused() ? OPENPETE_EXIT_SETUP_ERROR : OPENPETE_EXIT_OK);
 }
 
 #endif /* OPENPETE_HAS_PSYCROSS */

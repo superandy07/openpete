@@ -69,4 +69,9 @@ int spyro2_cutscene_skip_released(CPUState* cpu, char* eng, size_t cap);
 /** @brief Ends the cutscene watch, after the release or the level skip's fail-safe. */
 void spyro2_cutscene_skip_finish(void);
 
+/** @brief Reports whether the armed row is a Dragon Shores theater row, whose guidebook progress marks wait for the replay's return.
+ *
+ * @return 1 for an armed theater row, else 0. */
+int spyro2_cutscene_skip_defers_progress(void);
+
 #endif

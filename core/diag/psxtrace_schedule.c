@@ -67,6 +67,7 @@ static uint64_t s_wait_tick = 0;      /* exact return clock of the waited row la
 static uint64_t s_query_tick = 0;     /* exact clock of the query row last answered from */
 static void clock_open(const char* trace);
 static void clock_skip_to(uint32_t rec);
+static uint32_t vblpos_spin_end(uint32_t issue_vbl, uint32_t done_vbl, uint32_t cap);
 
 int openpete_sched_active(void) { return s_active; }
 
@@ -1053,6 +1054,68 @@ static void sched_read_beyond(int sectors, uint32_t dst) {
     openpete_sched_fail("CdRead %u beyond the sidecar's %u reads (%d sectors to 0x%08X)", s_rd_next, s_rd_n, sectors, dst);
 }
 
+/** @brief Return the entry VBLANK of the reference's first VSync call of any kind made at or after a read's completion.
+ *
+ * A query (mode -1), a waited call or an unmatched registration (mode -2)
+ * all count: the first of them is where the game next sampled its
+ * counters, or the library polled them, after the read completed. Rows are
+ * in call order, so the first row whose entry clock is at or after
+ * done_tick answers; a row or read without an exact clock compares by
+ * VBLANK instead (entry at or after done_vbl). Matched registrations
+ * (mode -3) are skipped. A row of record 0 does not answer: the first
+ * anchor sets the position to its stamp without charging the VBLs behind
+ * it, so a read before it charges through to the next event as the boot
+ * ran on the reference; from record 1 on the anchor's long-frame charge
+ * delivers the VBLs between the sample and the stamp.
+ * @param done_vbl The read's completion VBLANK.
+ * @param done_tick The read's completion clock, 0 when the sidecar has none.
+ * @return The VBLANK, or UINT32_MAX when no row follows the completion. */
+static uint32_t sched_first_call_after(uint32_t done_vbl, uint64_t done_tick) {
+    for (uint32_t i = 0; s_vs && i < s_vs_n; i++) {
+        const sched_vsync_t* v = &s_vs[i];
+        if (v->mode == -3) continue;
+        const int after = (done_tick && v->entry_tick) ? v->entry_tick >= done_tick : v->entry_vbl >= done_vbl;
+        if (after) return v->rec > 0 ? v->entry_vbl : 0xFFFFFFFFu;
+    }
+    return 0xFFFFFFFFu;
+}
+
+/** @brief Report whether the reference entered a waited VSync while read r was in flight.
+ *
+ * Then the waits carried the read's VBLs and its completion is deferred to
+ * its VBLANK; otherwise the game spun on the read and it is charged inside
+ * the call (a deferral would never complete). The waited rows are scanned
+ * from the first, in call order, up to the completion VBLANK.
+ * @param r The read's row, which has a completion.
+ * @return 1 when a waited row's entry lies in [issue, completion). */
+static int sched_read_waited_inside(const sched_read_t* r) {
+    for (uint32_t i = 0; s_vs && i < s_vs_n; i++) {
+        if (s_vs[i].mode < 0) continue;
+        if (s_vs[i].entry_vbl >= r->done_vbl) return 0;
+        if (s_vs[i].entry_vbl >= r->issue_vbl) return 1;
+    }
+    return 0;
+}
+
+/** @brief Return the VBLANK a synchronous read with a completion is charged to.
+ *
+ * The VBLs past the completion are the tick's own work after the read (a
+ * loader's parse) up to the earlier of the next event and the game's first
+ * counter sample after the completion: a query there answers the VBLANK it
+ * read, and the VBLs from it to the next event fall to the call that
+ * consumes them (a query, a wait, or the anchor's long-frame charge). Under
+ * the clock replay the charge also stops where the game left the read's
+ * spin (vblpos_spin_end). The result is never before the completion.
+ * @param r The read's row, which has a completion.
+ * @param bound The read's next event (sched_next_event), UINT32_MAX for none.
+ * @return The VBLANK. */
+static uint32_t sched_read_sync_done(const sched_read_t* r, uint32_t bound) {
+    const uint32_t sample = sched_first_call_after(r->done_vbl, r->done_tick);
+    if (sample < bound) bound = sample;
+    if (bound == 0xFFFFFFFFu || bound <= r->done_vbl) return r->done_vbl;
+    return vblpos_spin_end(r->issue_vbl, r->done_vbl, bound);
+}
+
 int openpete_sched_read(int sectors, uint32_t dst, uint32_t* issue_vbl_out, uint32_t* done_vbl_out, uint32_t* done_rec_out, int* sync_out) {
     if (!s_active || !s_rd || s_failed) return 0;
     if (s_rd_next >= s_rd_n) {
@@ -1079,19 +1142,8 @@ int openpete_sched_read(int sectors, uint32_t dst, uint32_t* issue_vbl_out, uint
      * again. */
     const uint32_t bound = sched_next_event(r->issue_vbl);
     if (r->done) {
-        /* The game waited on VSync while this read was in flight when a
-         * waited row lies inside it: then the waits carry the VBLs and the
-         * completion is deferred to its VBLANK. A read the game spun on
-         * without waiting is charged inside the read (a deferral would
-         * never complete), through to the next event. */
-        int waited_inside = 0;
-        for (uint32_t i = 0; s_vs && i < s_vs_n; i++) {
-            if (s_vs[i].mode < 0) continue;
-            if (s_vs[i].entry_vbl >= r->done_vbl) break;
-            if (s_vs[i].entry_vbl >= r->issue_vbl) { waited_inside = 1; break; }
-        }
-        *sync_out = !waited_inside;
-        *done_vbl_out = (*sync_out && bound != 0xFFFFFFFFu && bound > r->done_vbl) ? bound : r->done_vbl;
+        *sync_out = !sched_read_waited_inside(r);
+        *done_vbl_out = *sync_out ? sched_read_sync_done(r, bound) : r->done_vbl;
         *done_rec_out = r->done_rec;
     } else {
         /* No completion callback on this game: the read ended by the next event. */
@@ -1376,6 +1428,54 @@ static int vblpos_row_at(const sched_vblpos_t* r, uint32_t t, uint8_t read, uint
     return read ? (r->has_rt && r->rt == t && r->rk == k) : (r->t == t && r->k == k);
 }
 
+/** @brief Return the index of the first `.vblpos` row at or after VBLANK vbl (rows are in interrupt order).
+ * @param vbl The VBLANK.
+ * @return The index, s_vp_n when no row is that late. */
+static uint32_t vblpos_first_at(uint32_t vbl) {
+    uint32_t lo = 0, hi = s_vp_n;
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2u;
+        if (s_vp[mid].vbl < vbl) lo = mid + 1u; else hi = mid;
+    }
+    return lo;
+}
+
+/** @brief Report whether a `.vblpos` row in [from, to) names target t.
+ * @param t The function's entry address.
+ * @param from The first row index.
+ * @param to The row index past the last.
+ * @return 1 when one does, else 0. */
+static int vblpos_target_in(uint32_t t, uint32_t from, uint32_t to) {
+    for (uint32_t i = from; i < to; i++)
+        if (s_vp[i].t == t) return 1;
+    return 0;
+}
+
+/** @brief Return the last VBLANK up to cap that the reference took inside a synchronous read's spin.
+ *
+ * The spin's targets are those of the in-work VBLANKs from the read's issue
+ * through its completion: the functions the game's poll loop entered. A
+ * VBLANK after the completion whose first game entry is one of them came
+ * before the game left the loop; openpete's read completes at once and
+ * leaves the loop at the read, so it belongs to the read's charge. The run
+ * ends before the first VBLANK whose row names another target, which its
+ * entry gate delivers. A VBLANK without a row continues the run. Without
+ * the clock replay, or with no row inside the read, cap stands.
+ * @param issue_vbl The read's issue VBLANK.
+ * @param done_vbl The read's completion VBLANK, below cap.
+ * @param cap The charge's bound from the schedule's rows.
+ * @return The VBLANK, in [done_vbl, cap]. */
+static uint32_t vblpos_spin_end(uint32_t issue_vbl, uint32_t done_vbl, uint32_t cap) {
+    if (!s_clock || !s_vp) return cap;
+    const uint32_t first = vblpos_first_at(issue_vbl);
+    uint32_t i = first;
+    while (i < s_vp_n && s_vp[i].vbl <= done_vbl) i++;
+    if (i == first) return cap;
+    for (const uint32_t spin_end = i; i < s_vp_n && s_vp[i].vbl <= cap; i++)
+        if (!vblpos_target_in(s_vp[i].t, first, spin_end)) return s_vp[i].vbl - 1u;
+    return cap;
+}
+
 /** @brief Count one hit of target t (a function entry, or a load of a RAM word when read is set) and return the in-work VBLANK due at it.
  * @param t The function's entry address, or the word's offset in main RAM.
  * @param read 1 for a load, 0 for an entry.
@@ -1390,6 +1490,13 @@ static int vblpos_hit(uint32_t t, uint8_t read, uint32_t* target_out) {
     if (j == s_vp_ntgt) return 0;
     const uint32_t k = ++s_vp_cnt[j];
     s_vp_read_counted += read;
+    /* Rows the position already passed (a read's charge ran over a spin
+     * whose entries openpete never made) are covered, and do not hold the
+     * cursor from the rows after them. */
+    while (s_vp_next < s_vp_n && s_vp[s_vp_next].t_rec == rec && s_vp[s_vp_next].vbl <= s_pos) {
+        s_vp_next++;
+        s_vp_covered++;
+    }
     uint32_t target = 0, n = 0;
     while (s_vp_next < s_vp_n && s_vp[s_vp_next].t_rec == rec && vblpos_row_at(&s_vp[s_vp_next], t, read, k)) {
         target = s_vp[s_vp_next++].vbl;
@@ -1422,11 +1529,26 @@ int openpete_sched_vblpos_read_gate(uint32_t addr, uint32_t* target_out) {
     return vblpos_hit(w << 2, 1, target_out);
 }
 
+/** @brief Report whether `.vblpos` row r is due at the anchor hit that opens record rec.
+ *
+ * A row of an earlier record is one openpete did not reach. A row whose
+ * first game entry after the interrupt is the anchor itself (t the anchor
+ * address, k 1, t_rec rec) landed before the anchor's hash: the
+ * reference's stamp counts it, and the entry gate would deliver it only
+ * after the hash.
+ * @param r The row.
+ * @param rec The current record.
+ * @return 1 when the row is due at the anchor. */
+static int vblpos_due_at_anchor(const sched_vblpos_t* r, uint32_t rec) {
+    extern uint32_t openpete_psxtrace_anchor_pc;
+    return r->t_rec < rec || (r->t_rec == rec && r->k == 1u && openpete_psxtrace_anchor_pc != 0u && r->t == openpete_psxtrace_anchor_pc);
+}
+
 uint32_t openpete_sched_vblpos_late(uint32_t bound) {
     if (!s_clock || s_failed || s_in_load) return 0;
     const uint32_t rec = sched_cur_rec();
     uint32_t target = 0;
-    while (s_vp_next < s_vp_n && (bound ? s_vp[s_vp_next].vbl <= bound : s_vp[s_vp_next].t_rec < rec)) {
+    while (s_vp_next < s_vp_n && (bound ? s_vp[s_vp_next].vbl <= bound : vblpos_due_at_anchor(&s_vp[s_vp_next], rec))) {
         const uint32_t v = s_vp[s_vp_next++].vbl;
         if (v <= s_pos) { s_vp_covered++; continue; }
         s_vp_late++;

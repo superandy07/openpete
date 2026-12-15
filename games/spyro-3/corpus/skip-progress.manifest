@@ -1,0 +1,8 @@
+# Menu rows over a --skip-to-level arrival (tests/harness/check_skip_progress.sh).
+# The movie opens the Atlas (Select) in Fireworks Factory and presses Left
+# twice; the second Left runs the Atlas's page walk (func_atlas_800799B0,
+# 0x80079C0C-0x80079C48), which steps the page down until a homeworld's
+# visited byte is set and has no floor.
+#
+# name                                        | bk2                                              | frames | last
+atlas-left-without-visited-fireworks-factory | atlas-left-without-visited-fireworks-factory.bk2 | 2400 | 2250

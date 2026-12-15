@@ -78,7 +78,7 @@ later run of the same start captures that tick
 A capture taken with `--screenshot-on-frame` in a `--headless` run is drawn
 again from the game state, not read back from a window, and leaves out the
 settings menu, the notifications, the stats readout and the version line.
-`--screenshot-overlays` <!-- id: flag:--screenshot-overlays --> (or
+{{ flag("flag:--screenshot-overlays") }} <!-- id: flag:--screenshot-overlays --> (or
 `OPENPETE_SCREENSHOT_OVERLAYS=1`) draws them into those captures as the
 window shows them. The default is `0` (off).
 
@@ -96,7 +96,7 @@ and the particles their moves spawn are not drawn. Every other character,
 effect and the HUD stay, and the game plays on as before, so a movie
 replays the same with the setting on or off. It applies to screenshots, to
 video and to the window, with the native renderer only. The default is
-`0` <!-- id: knob:hide_player --> (off).
+`{{ default("knob:hide_player") }}` <!-- id: knob:hide_player --> (off).
 
 What is hidden differs by game:
 

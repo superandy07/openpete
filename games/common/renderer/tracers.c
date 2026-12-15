@@ -1,5 +1,6 @@
 #include "openpete_thread_roles.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 // games/common/renderer/tracers.c - the tracer ribbon feeders: two handwritten
 // routines that build textured gouraud quad strips and link them into the 3D
 // ordering table themselves, so none of their primitives reaches the 2D
@@ -1113,18 +1114,21 @@ static void tr_census(const char* leg, uint32_t start, uint32_t end, uint32_t fe
     if (!env_frame_range_active(&s_range, "OPENPETE_TRACER_CENSUS", openpete_frame)) return;
     int unpaired = 0;
     for (int i = 0; i < s_item_n; i++) if (!s_item[i].paired) unpaired++;
-    fprintf(stderr, "[tracer-census f=%u %s] polybuf [%08X,%08X) %u bytes prims=%d codes:",
+    char line[4096];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[tracer-census f=%u %s] polybuf [%08X,%08X) %u bytes prims=%d codes:",
             openpete_frame, leg, start, end, end - start, s_item_n);
     uint32_t seen[256];
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < s_item_n; i++) seen[s_item[i].p.code]++;
-    for (int c = 0; c < 256; c++) if (seen[c]) fprintf(stderr, " %02X:%u", c, seen[c]);
-    fprintf(stderr, " fed_tris=%u predicted=%d unpaired=%d live=%d boxed=%d tick=%d"
+    for (int c = 0; c < 256; c++) if (seen[c]) op_appendf(line, sizeof line, &ln, " %02X:%u", c, seen[c]);
+    op_appendf(line, sizeof line, &ln, " fed_tris=%u predicted=%d unpaired=%d live=%d boxed=%d tick=%d"
                     " total rib order=%lu matched=%lu meaned=%lu depth1=%lu"
                     " msh order=%lu meaned=%lu depth1=%lu\n",
             s_fed_tris - fed_before, s_last_predicted, unpaired, s_live, s_boxed, s_tick_n,
             s_rib_order, s_rib_matched, s_rib_meaned, s_rib_depth1,
             s_msh_order, s_msh_meaned, s_msh_depth1);
+    fprintf(stderr, "%s", line);
 }
 
 /* ---- hooks ---------------------------------------------------------------- */

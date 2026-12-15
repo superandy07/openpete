@@ -39,9 +39,11 @@ void spyro3_cutscene_arm(int id, int skip_level);
  * Inert while disarmed and on a speculative (runahead) tick. Armed, on the
  * route's tick it queues the head's WarpToLevel(6, id) call through the
  * transition module when the preconditions hold, else logs the words it read
- * and disarms. Once the call ran, it logs each cutscene the chain plays.
+ * and disarms. Before the route's tick, on the source level's entry speech
+ * (game.state 1) it presses Cross on alternating ticks through the pad
+ * injection. Once the call ran, it logs each cutscene the chain plays.
  * @param cpu The guest CPU state.
- * @param frame_counter The openpete_frame counter, for the log lines. */
+ * @param frame_counter The openpete_frame counter, for the log lines and the press parity. */
 void spyro3_cutscene_on_tick(CPUState* cpu, uint32_t frame_counter);
 
 /** @brief Reports whether a cutscene watch is active, from the arm until spyro3_cutscene_finish.

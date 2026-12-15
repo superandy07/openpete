@@ -52,6 +52,7 @@
 
 #include "feature_registry.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "openpete.h"          /* openpete_options_t */
 #include "psx_runtime_internal.h"
 #include "openpete_psx.h"
@@ -1039,12 +1040,15 @@ static void p3_census(CPUState* cpu, const p3_tick* T, const ngte_view* vw) OP_R
         const p3_preview* p = &q;
         p3_v poly[32];
         const int pn = p3_opening_poly(p, &op, poly, 32);
-        fprintf(stderr, "[portal3-ap f=%u src=%s a=%.3f slot=%d arg=%d n=%d d7=%d dw=%.1f ir0=%d far=%06X rec=%08X native=%d]",
+        char line[256 + 32 * 48];   /* header, then at most 32 opening corners */
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[portal3-ap f=%u src=%s a=%.3f slot=%d arg=%d n=%d d7=%d dw=%.1f ir0=%d far=%06X rec=%08X native=%d]",
                 openpete_feed_key_now(), s_feed_src, (double)s_feed_alpha, p->slot, p->arg, pn,
                 p->depth7, (double)p->depth_w, p->ir0, p->far_rgb, p->rec, op.ok ? 1 : op.offscreen ? 2 : 0);
         for (int k = 0; k < pn; k++)
-            fprintf(stderr, " (%.2f,%.2f)", (double)(poly[k].x + offx), (double)(poly[k].y + offy));
-        fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, " (%.2f,%.2f)", (double)(poly[k].x + offx), (double)(poly[k].y + offy));
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
 }
 
@@ -1830,27 +1834,30 @@ static int on_portal_leaf(CPUState* cpu, uint32_t addr) {
         static unsigned s_dumps = 0;
         if (s_dumps < 6 && openpete_feed_key_now() >= p3_dbg_from()) {
             s_dumps++;
-            fprintf(stderr, "[portal3-prims f=%u arg=%d] bytes=%u:", openpete_frame, arg, end - start);
+            char line[1024];
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "[portal3-prims f=%u arg=%d] bytes=%u:", openpete_frame, arg, end - start);
             uint32_t q = start; int n = 0;
             while (q + 0x14 <= end && n < 6) {
                 uint32_t w0 = cpu->read_word(q), code = w0 >> 24;
                 if (code == 0x04) {
-                    fprintf(stderr, " F3 rgb=%06X xy=(%d,%d)(%d,%d)(%d,%d)", cpu->read_word(q + 4) & 0xFFFFFF,
+                    op_appendf(line, sizeof line, &ln, " F3 rgb=%06X xy=(%d,%d)(%d,%d)(%d,%d)", cpu->read_word(q + 4) & 0xFFFFFF,
                             (int16_t)(cpu->read_word(q + 8) & 0xFFFF), (int16_t)(cpu->read_word(q + 8) >> 16),
                             (int16_t)(cpu->read_word(q + 12) & 0xFFFF), (int16_t)(cpu->read_word(q + 12) >> 16),
                             (int16_t)(cpu->read_word(q + 16) & 0xFFFF), (int16_t)(cpu->read_word(q + 16) >> 16));
                     q += 0x14;
                 } else if (code == 0x06) {
-                    fprintf(stderr, " G3 rgb=%06X/%06X/%06X xy=(%d,%d)(%d,%d)(%d,%d)",
+                    op_appendf(line, sizeof line, &ln, " G3 rgb=%06X/%06X/%06X xy=(%d,%d)(%d,%d)(%d,%d)",
                             cpu->read_word(q + 4) & 0xFFFFFF, cpu->read_word(q + 12) & 0xFFFFFF, cpu->read_word(q + 20) & 0xFFFFFF,
                             (int16_t)(cpu->read_word(q + 8) & 0xFFFF), (int16_t)(cpu->read_word(q + 8) >> 16),
                             (int16_t)(cpu->read_word(q + 16) & 0xFFFF), (int16_t)(cpu->read_word(q + 16) >> 16),
                             (int16_t)(cpu->read_word(q + 24) & 0xFFFF), (int16_t)(cpu->read_word(q + 24) >> 16));
                     q += 0x1C;
-                } else { fprintf(stderr, " ?%02X", code); q += 4; }
+                } else { op_appendf(line, sizeof line, &ln, " ?%02X", code); q += 4; }
                 n++;
             }
-            fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
     }
     s_in = 0;
@@ -1948,15 +1955,18 @@ static int on_portal_pass(CPUState* cpu, uint32_t addr) {
          * view" from "the hook never fired". */
         if (s_reports < 64 && (s_curr.n || s_passes <= 4) && openpete_feed_key_now() >= p3_dbg_from()) {
             s_reports++;
-            fprintf(stderr, "[portal3 f=%u] leaf-calls=%d captured=%d band=%d band-far=%d band-disagree=%d prim-bytes=%u emitted=%d faces=%d idx-drop=%d oc-drop=%d edge-drop=%d tris=%d",
+            char line[2048];
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "[portal3 f=%u] leaf-calls=%d captured=%d band=%d band-far=%d band-disagree=%d prim-bytes=%u emitted=%d faces=%d idx-drop=%d oc-drop=%d edge-drop=%d tris=%d",
                     openpete_frame, s_leaf_calls, s_curr.n, s_band_admit, s_band_far, s_band_disagree, end - s_pass_start, s_emitted,
                     s_cen_faces, s_cen_idx, s_cen_oc, s_cen_edge, s_cen_tris);
             for (int i = 0; i < s_curr.n; i++) {
                 const p3_preview* p = &s_curr.p[i];
-                fprintf(stderr, " | slot%d arg%d mesh=%08X rect=[%d,%d]x[%d,%d] d7=%d ir0=%d edges=%d",
+                op_appendf(line, sizeof line, &ln, " | slot%d arg%d mesh=%08X rect=[%d,%d]x[%d,%d] d7=%d ir0=%d edges=%d",
                         p->slot, p->arg, p->mesh, p->xmin, p->xmax, p->ymin, p->ymax, p->depth7, p->ir0, p->nedge);
             }
-            fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
     }
     s_in = 0;

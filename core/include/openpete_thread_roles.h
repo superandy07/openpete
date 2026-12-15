@@ -427,6 +427,8 @@ enum { OP_ROLE_LIST(OP_ROLE_ENUM_) };
     ACCESSOR("c:mod_shader.c@F@failed_unlock") /* thread-roles: releases s_failed_lock through SDL_UnlockMutex */ \
     ACCESSOR("c:mod_prepare.c@F@wk_lock") /* thread-roles: acquires s_wk_lock through SDL_LockMutex */ \
     ACCESSOR("c:mod_prepare.c@F@wk_unlock") /* thread-roles: releases s_wk_lock through SDL_UnlockMutex */ \
+    ACCESSOR("c:mod_link_prefetch.c@F@pf_lock") /* thread-roles: acquires s_pf_lock through SDL_LockMutex */ \
+    ACCESSOR("c:mod_link_prefetch.c@F@pf_unlock") /* thread-roles: releases s_pf_lock through SDL_UnlockMutex */ \
     ACCESSOR("c:mod_host_control.c@F@hc_lock") /* thread-roles: acquires s_hc_lock through SDL_LockMutex */ \
     ACCESSOR("c:mod_host_control.c@F@hc_unlock") /* thread-roles: releases s_hc_lock through SDL_UnlockMutex */ \
     ACCESSOR("c:camlock.c@F@mb_lock") /* thread-roles: acquires s_mb_lock through SDL_LockMutex */ \

@@ -15,6 +15,7 @@
  * VRAM region. */
 #include "texture_pack.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "openpete_crash.h"
 #include "openpete_discontinuity.h"
 #include "openpete_mods.h" /* asset-overlay roots */
@@ -1512,12 +1513,15 @@ static void tp_census_report(void)
         if (bits > 1) {
             multi_cat++;
             if (multi_cat <= 20) {
-                fprintf(stderr, "  MULTI-CAT %016llx %dx%d+%dx%d %dbpp draws=%llu cats:",
+                char line[128 + 32 * 20];   /* header, then at most 32 category names */
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "  MULTI-CAT %016llx %dx%d+%dx%d %dbpp draws=%llu cats:",
                         (unsigned long long)e->thash, e->bx, e->by, e->bw, e->bh,
                         e->bpp, (unsigned long long)e->draws);
                 for (int c = 0; c < 32; c++)
-                    if (e->cat_mask & (1u << c)) fprintf(stderr, " %s", tp_cat_name(c));
-                fprintf(stderr, "\n");
+                    if (e->cat_mask & (1u << c)) op_appendf(line, sizeof line, &ln, " %s", tp_cat_name(c));
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             }
         }
         if (e->tag_mixed) multi_tag++;
@@ -1542,12 +1546,15 @@ static void tp_census_report(void)
         boxes++; fan_total += fan;
         if (fan > worst) worst = fan;
         if (fan > 1 && boxes <= 20) {
-            fprintf(stderr, "  CLUT-FANOUT %016llx %dx%d+%dx%d %dbpp -> %d palettes cats:",
+            char line[128 + 32 * 20];   /* header, then at most 32 category names */
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "  CLUT-FANOUT %016llx %dx%d+%dx%d %dbpp -> %d palettes cats:",
                     (unsigned long long)s_census[i].thash, s_census[i].bx, s_census[i].by,
                     s_census[i].bw, s_census[i].bh, s_census[i].bpp, fan);
             for (int c = 0; c < 32; c++)
-                if (union_cat & (1u << c)) fprintf(stderr, " %s", tp_cat_name(c));
-            fprintf(stderr, "\n");
+                if (union_cat & (1u << c)) op_appendf(line, sizeof line, &ln, " %s", tp_cat_name(c));
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
     }
     fprintf(stderr, "[texpack/census] %d distinct texel boxes, %d identities "

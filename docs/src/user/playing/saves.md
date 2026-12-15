@@ -140,7 +140,7 @@ of play to keep, or with the **Rewind window** row of the
   <!-- id: knob:rewind_hold home -->, which reads 9000 while the key is held.
   A [code mod](../../modding/host-controls.md) sets it to a number of ticks
   to rewind, one tick per step as the held key does, counting down to 0. It
-  starts at 0 <!-- id: knob:rewind_hold --> and refuses a value while rewind
+  starts at {{ default("knob:rewind_hold") }} <!-- id: knob:rewind_hold --> and refuses a value while rewind
   is off.
 - A code mod that does not declare how it keeps its own state blocks rewind;
   the log names the mod.

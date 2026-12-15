@@ -18,6 +18,7 @@
 
 #include "renderer/subtick_anchor_chk.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "renderer/interp_regions_gen.h"
 #include "openpete_interp.h"
 #include "openpete_interp_objs.h"
@@ -78,10 +79,13 @@ static void sac_report(void) {
     static const char* const m[4] = { "R_cam", "R_obj", "R_scr", "D_cam_scr" };
     for (int p = 0; p < SAC_N; p++) {
         const sac_stat* s = &s_st[p];
-        fprintf(stderr, "[sac %s] judged=%lu held=%lu", k_name[p], s->n, s->held);
+        char line[512];   /* header, then four measures */
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[sac %s] judged=%lu held=%lu", k_name[p], s->n, s->held);
         for (int k = 0; k < 4; k++)
-            fprintf(stderr, " %s mean=%.3f max=%.3f", m[k], s->n ? s->sum[k] / (double)s->n : 0.0, s->mx[k]);
-        fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, " %s mean=%.3f max=%.3f", m[k], s->n ? s->sum[k] / (double)s->n : 0.0, s->mx[k]);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
         const sac_unb* u = &s_unb[p];
         fprintf(stderr, "[sac %s unbracketed] presents=%lu bracketed_presents=%lu anchors=%lu over1px=%lu"
                         " resid mean=%.3f max=%.3f max_vbl=%u\n",

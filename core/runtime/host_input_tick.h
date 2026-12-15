@@ -42,7 +42,9 @@ void host_input_restamp_after_ops(const host_session_t* S, host_iter_t* it) OP_R
  * input the committed path gives that VBL: the row bk2_feed_row names at
  * the VBL's row position, through bk2_stamp_row. With no movie, or a row
  * outside it (before its offset, past its end), the channel keeps the
- * input it holds: the latched live sample, as live play predicts. Silent,
+ * input it holds: the latched live sample, as live play predicts. Then the
+ * scripted-press window (openpete_pad_inject_stamp) is applied for the
+ * VBL's openpete_frame over that input. Silent,
  * as host_input_restamp_after_ops is: the transition log and the mods' bk2
  * status stay with the arbitration stamp. */
 void host_input_spec_stamp(void) OP_REQUIRES(sim);

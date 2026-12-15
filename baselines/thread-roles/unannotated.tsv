@@ -1,7 +1,7 @@
 # mutable globals with no form (thread_roles.py census)
 # key-columns: 3
 # written-by: annotator
-# head: 6cb2d187e8f64728528058a100a078660e5a4330
+# head: 873ff924ae86e2a0992d6c97c5094149db50c398
 file	function	name	kind	form	note
 core/config/config.c	-	s_contrib	static	-	
 core/config/config.c	-	s_contrib_n	static	-	
@@ -826,7 +826,6 @@ core/mods/mod_shader.c	-	s_chain_want	static	-
 core/mods/mod_shader.c	-	s_fx	static	-	
 core/mods/mod_shader.c	-	s_link_ctx	static	-	
 core/mods/mod_shader.c	-	s_link_ctx_pool	static	-	
-core/mods/mod_shader.c	-	s_links	static	-	
 core/mods/mod_shader.c	-	s_retired_pipelines	static	-	
 core/mods/mod_shader.c	-	s_shaders	static	-	
 core/mods/mod_shader.c	-	s_slot_generation	static	-	
@@ -2408,7 +2407,7 @@ games/common/psyq/psyq_thunks.cpp	-	s_ot_hist_logged	static	-	function-local sta
 games/common/psyq/psyq_thunks.cpp	-	s_ot_total_slots	static	-	function-local statics of psyq_DrawOTag moved to its walk helpers
 games/common/psyq/psyq_thunks.cpp	-	s_pad_buf0	static	-	
 games/common/psyq/psyq_thunks.cpp	-	s_pad_busy_vbls	static	-	
-games/common/psyq/psyq_thunks.cpp	-	s_pad_card_free_prev	static	-	
+games/common/psyq/psyq_thunks.cpp	-	s_pad_cmd_prev	static	-	the controller's command at the previous VBLANK, latch-pack state beside s_pad_data_prev
 games/common/psyq/psyq_thunks.cpp	-	s_pad_data_prev	static	-	
 games/common/psyq/psyq_thunks.cpp	-	s_pad_last	static	-	
 games/common/psyq/psyq_thunks.cpp	-	s_pad_last_ok	static	-	

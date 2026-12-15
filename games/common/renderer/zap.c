@@ -1,5 +1,6 @@
 #include "openpete_thread_roles.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 // games/common/renderer/zap.c, the feeder for Zoe's zap: a handwritten routine
 // (Spyro 2 func_8004B194 / mobyfunc.s:2548-2905, Spyro 3 func_8002F5B4 /
 // mobyfunc.s:2548-2936) that draws one ragged textured ribbon per live record
@@ -1032,16 +1033,19 @@ static void zap_census(uint32_t start, uint32_t end, uint32_t fed_before) OP_REQ
     s_ztot.prims += (unsigned long)s_item_n; s_ztot.fallback += (unsigned long)s_fallback;
     s_ztot.depth1 += (unsigned long)depth1; s_ztot.corner_bad += (unsigned long)s_corner_bad;
     s_ztot.cal_words += (unsigned long)s_cal_words; s_ztot.cal_bad += (unsigned long)s_cal_bad;
-    fprintf(stderr, "[zap-census f=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
+    char line[4096];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[zap-census f=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
             openpete_frame, start, end, end - start, s_item_n);
     uint32_t seen[256];
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < s_item_n; i++) seen[s_item[i].p.code]++;
-    for (int c = 0; c < 256; c++) if (seen[c]) fprintf(stderr, " %02X:%u", c, seen[c]);
-    fprintf(stderr, " live=%d reached=%d accepted=%d paired_recs=%d predicted=%d fed_tris=%u"
+    for (int c = 0; c < 256; c++) if (seen[c]) op_appendf(line, sizeof line, &ln, " %02X:%u", c, seen[c]);
+    op_appendf(line, sizeof line, &ln, " live=%d reached=%d accepted=%d paired_recs=%d predicted=%d fed_tris=%u"
                     " unpaired=%d fallback=%d depth1=%d corner_bad=%d cal=%d/%d\n",
             s_live, s_reached, s_accepted, s_paired_recs, s_pred_n, s_fed_tris - fed_before,
             unpaired, s_fallback, depth1, s_corner_bad, s_cal_bad, s_cal_words);
+    fprintf(stderr, "%s", line);
     fprintf(stderr, "[zap-census total f=%u] calls=%lu multi=%lu live=%lu reached=%lu paired_recs=%lu "
                     "prims=%lu fallback=%lu depth1=%lu corner_bad=%lu cal_words=%lu cal_bad=%lu\n",
             openpete_frame, s_ztot.calls, s_ztot.multi, s_ztot.live, s_ztot.reached,

@@ -4,6 +4,7 @@
  * (sy - ofy) z / H, z), the space the snap stage rebuilds a fragment in. */
 #include "renderer/moby_snap.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "renderer/terrain.h"
 #include "renderer/orchestrator.h"   /* canonical epoch: the carry's tables */
 #include "openpete_profile.h"        /* mcan.resolve / mrex.resolve */
@@ -3123,18 +3124,21 @@ static struct {
 /** @brief Print the check's totals, with the mean serial and fanned-out microseconds per leg and work band.
  * @param tag Why the line prints. */
 static void foc_print(const char* tag) {
-    fprintf(stderr, "[snap-fanout-check %s] canon: chunks=%ld mobys=%ld planes=%ld | rex: chunks=%ld mobys=%ld planes=%ld"
+    char line[512 + 2 * FOC_BANDS * 80];   /* totals, then one entry per leg and band */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[snap-fanout-check %s] canon: chunks=%ld mobys=%ld planes=%ld | rex: chunks=%ld mobys=%ld planes=%ld"
                     " | mismatched_results=%ld mismatched_snap=%ld mismatched_carry=%ld mismatched_snapped=%ld"
                     " mismatched_census=%ld refused=%ld |",
             tag, s_foc.chunks[0], s_foc.mobys[0], s_foc.planes[0], s_foc.chunks[1], s_foc.mobys[1], s_foc.planes[1],
             s_foc.bad_res, s_foc.bad_snap, s_foc.bad_carry, s_foc.bad_flag, s_foc.bad_census, s_foc.refused);
-    fprintf(stderr, " boxes=%ld mismatched_boxes=%ld |", s_foc.boxes, s_foc.bad_box);
+    op_appendf(line, sizeof line, &ln, " boxes=%ld mismatched_boxes=%ld |", s_foc.boxes, s_foc.bad_box);
     for (int l = 0; l < 2; l++)
         for (int b = 0; b < FOC_BANDS; b++)
             if (s_foc.n[l][b])
-                fprintf(stderr, " %s<%ld: n=%ld ser=%.1f par=%.1f", l ? "rex" : "can", k_foc_band[b], s_foc.n[l][b],
+                op_appendf(line, sizeof line, &ln, " %s<%ld: n=%ld ser=%.1f par=%.1f", l ? "rex" : "can", k_foc_band[b], s_foc.n[l][b],
                         s_foc.ser_ns[l][b] / s_foc.n[l][b] / 1000.0, s_foc.par_ns[l][b] / s_foc.n[l][b] / 1000.0);
-    fputc('\n', stderr);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief atexit hook: print the check's final totals. */
@@ -3774,19 +3778,22 @@ static struct { long presents, queued_presents, multi; ms_pc sum; } s_rc;
 static void ms_rc_print(void) {
     const double n = s_rc.queued_presents > 0 ? (double)s_rc.queued_presents : 1.0;
     const ms_pc* p = &s_rc.sum;
-    fprintf(stderr, "[snap-rex-census] merge=%d presents=%ld queued_presents=%ld multi_pass=%ld per_queued_present: "
+    char line[1024 + 3 * MS_PC_SEGS * 24];   /* totals, then three per-segment lists */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[snap-rex-census] merge=%d presents=%ld queued_presents=%ld multi_pass=%ld per_queued_present: "
                     "passes=%.2f queued=%.2f resolves=%.2f captures=%.2f walked=%.2f carried=%.2f fresh=%.2f "
                     "refused=%.2f refused_fs=%.2f absent=%.2f resolve_us=%.1f chunk_us=%.1f seg_queued=",
             ms_rm_on(), s_rc.presents, s_rc.queued_presents, s_rc.multi, p->passes / n, p->queued / n,
             p->resolves / n, p->captures / n, p->walked / n, p->carried / n, p->fresh / n, p->refreshed / n,
             p->fsref / n, (p->fresh - p->refreshed) / n, (double)p->res_ns / 1000.0 / n,
             (double)p->chunk_ns / 1000.0 / n);
-    for (int k = 0; k < MS_PC_SEGS; k++) fprintf(stderr, "%s%.2f", k ? "/" : "", p->seg_q[k] / n);
-    fprintf(stderr, " seg_resolves=");
-    for (int k = 0; k < MS_PC_SEGS; k++) fprintf(stderr, "%s%.2f", k ? "/" : "", p->seg_res[k] / n);
-    fprintf(stderr, " seg_captures=");
-    for (int k = 0; k < MS_PC_SEGS; k++) fprintf(stderr, "%s%.2f", k ? "/" : "", p->seg_cap[k] / n);
-    fputc('\n', stderr);
+    for (int k = 0; k < MS_PC_SEGS; k++) op_appendf(line, sizeof line, &ln, "%s%.2f", k ? "/" : "", p->seg_q[k] / n);
+    op_appendf(line, sizeof line, &ln, " seg_resolves=");
+    for (int k = 0; k < MS_PC_SEGS; k++) op_appendf(line, sizeof line, &ln, "%s%.2f", k ? "/" : "", p->seg_res[k] / n);
+    op_appendf(line, sizeof line, &ln, " seg_captures=");
+    for (int k = 0; k < MS_PC_SEGS; k++) op_appendf(line, sizeof line, &ln, "%s%.2f", k ? "/" : "", p->seg_cap[k] / n);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief Add the present's counts to the census totals (OPENPETE_SNAP_REX_CENSUS). */

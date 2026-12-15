@@ -62,11 +62,20 @@ static void reconnect_std(DWORD which, FILE* stream) {
 
 /** @brief Attach the process to its parent console and rebind stdout, stderr and stdin to the OS handles.
  *
- * An AttachConsole failure (the parent has no console, or stdio is a pipe or
- * file) is ignored; each stream is then bound by reconnect_std to whatever
- * its standard handle refers to. */
+ * An AttachConsole failure (the parent has no console) is ignored. A
+ * successful AttachConsole replaces every standard handle with the console's,
+ * including one the parent redirected to a file or pipe (`> log` in cmd.exe),
+ * so each handle the process inherited is put back after the attach; only a
+ * handle the process started without takes the console. Each stream is then
+ * bound by reconnect_std to whatever its standard handle refers to. */
 static void attach_parent_console(void) {
-    AttachConsole(ATTACH_PARENT_PROCESS);
+    static const DWORD kStd[3] = {STD_OUTPUT_HANDLE, STD_ERROR_HANDLE, STD_INPUT_HANDLE};
+    HANDLE inherited[3];
+    for (int i = 0; i < 3; i++) inherited[i] = GetStdHandle(kStd[i]);
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        for (int i = 0; i < 3; i++)
+            if (inherited[i] && inherited[i] != INVALID_HANDLE_VALUE) SetStdHandle(kStd[i], inherited[i]);
+    }
     reconnect_std(STD_OUTPUT_HANDLE, stdout);
     reconnect_std(STD_ERROR_HANDLE,  stderr);
     reconnect_std(STD_INPUT_HANDLE,  stdin);

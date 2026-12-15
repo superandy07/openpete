@@ -74,6 +74,7 @@
 
 #include "glow.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "feature_registry.h"
 #include "renderer/native_gte.h"
 #include "renderer/render_paths.h"
@@ -1449,16 +1450,19 @@ static void glow_mark_sparx(CPUState* cpu) {
  * @param fed_before The fed triangle total before this call. */
 static void glow_census(uint32_t start, uint32_t end, uint32_t fed_before) {
     if (!glow_census_on()) return;
-    fprintf(stderr, "[glow-census f=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
+    char line[4096];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[glow-census f=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
             openpete_frame, start, end, end - start, s_guest_n);
     uint32_t seen[256];
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < s_guest_n; i++) seen[s_guest[i].code]++;
-    for (int c = 0; c < 256; c++) if (seen[c]) fprintf(stderr, " %02X:%u", c, seen[c]);
-    fprintf(stderr, " tris=%d fans=%d accepted=%d wide_admit=%d wide_cull=%d range_admit=%d"
+    for (int c = 0; c < 256; c++) if (seen[c]) op_appendf(line, sizeof line, &ln, " %02X:%u", c, seen[c]);
+    op_appendf(line, sizeof line, &ln, " tris=%d fans=%d accepted=%d wide_admit=%d wide_cull=%d range_admit=%d"
                     " synth_admit=%d fed_tris=%u\n",
             s_item_n, s_groups, s_accepted, s_wide_admit, s_wide_cull, s_range_admit, s_synth_admit,
             s_fed_tris - fed_before);
+    fprintf(stderr, "%s", line);
 }
 
 /* ---- sub-tick present ---------------------------------------------------- */

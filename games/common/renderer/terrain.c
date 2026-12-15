@@ -44,6 +44,7 @@
 
 #include "openpete_fiber.h"  /* openpete_feed_key_now: instrument line labels */
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "openpete_thread_roles.h"
 #include "feature_registry.h"
 #include "psx_runtime_internal.h"   /* full CPUState (read_word, gte_ctrl, ...) */
@@ -2749,11 +2750,14 @@ static void thq_verdicts_dump(uint32_t hqTable, uint32_t texCnt) {
     static int s_dbg = -1;
     if (s_dbg < 0) { const char* e = op_envrow_get("OPENPETE_TERRAIN_PIN_DBG"); s_dbg = e && *e == '1'; }
     if (!s_dbg) return;
-    fprintf(stderr, "[pincells] table=%08x records=%u differ:", hqTable, texCnt);
-    for (int rec = 0; rec < 128; rec++) if (s_hq_differ[rec]) fprintf(stderr, " %d", rec);
-    fprintf(stderr, " hires:");
-    for (int rec = 0; rec < 128; rec++) if (s_hq_hires[rec]) fprintf(stderr, " %d", rec);
-    fprintf(stderr, "\n");
+    char line[64 + 2 * 128 * 4];   /* header, then at most 128 indices of 3 digits per list */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[pincells] table=%08x records=%u differ:", hqTable, texCnt);
+    for (int rec = 0; rec < 128; rec++) if (s_hq_differ[rec]) op_appendf(line, sizeof line, &ln, " %d", rec);
+    op_appendf(line, sizeof line, &ln, " hires:");
+    for (int rec = 0; rec < 128; rec++) if (s_hq_hires[rec]) op_appendf(line, sizeof line, &ln, " %d", rec);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 /** @brief Recomputes the always-HQ pin verdicts s_hq_differ and s_hq_hires when the HQ table or a tile generation moved.
  *
@@ -4510,17 +4514,20 @@ static void fp_publish(CPUState* cpu) {
                     h.level != last_lvl || h.verdict != last_verdict)) {
         last_sec = h.sec; last_face = h.face;
         last_lvl = h.level; last_verdict = h.verdict;
-        fprintf(stderr, "[fillpick] %s %d %d  tag=%s%s  lp_vz=%.0f  hp=%s",
+        char line[512];
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[fillpick] %s %d %d  tag=%s%s  lp_vz=%.0f  hp=%s",
                 h.level_name, h.sec, h.face,
                 h.verdict == OPENPETE_FILLPICK_FILL ? "FILL" : "NOFILL",
                 h.overridden ? "*" : "", h.vz,
                 h.hp_valid ? "" : "none");
         if (h.hp_valid)
-            fprintf(stderr, "s%d/f%d vz=%.0f (%s LP by %.0f)",
+            op_appendf(line, sizeof line, &ln, "s%d/f%d vz=%.0f (%s LP by %.0f)",
                     h.hp_sec, h.hp_face, h.hp_vz,
                     h.hp_vz < h.vz ? "in front of" : "behind",
                     fabs(h.hp_vz - h.vz));
-        fputc('\n', stderr);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
 }
 
@@ -4584,13 +4591,16 @@ static void tsc_field_census(CPUState* cpu, uint32_t sectorPtr, uint32_t sectorC
             uint32_t verts = bank ? hpVerts : s + 0x1C;
             int nv = bank ? nHpV : nLpV;
             if (nv <= 0) continue;
-            fprintf(stderr, "[fc-%sv] s=%u", bank ? "hp" : "lp", i);
+            char line[32 + 256 * 36];   /* header, then at most 256 vertices of three ints */
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "[fc-%sv] s=%u", bank ? "hp" : "lp", i);
             for (int k = 0; k < nv && k < 256; k++) {
                 uint32_t v = rd(cpu, verts + (uint32_t)k * 4);
                 int fx, fy, fz; tvert_unpack(v, thdr_flat(g0), &fx, &fy, &fz);
-                fprintf(stderr, " %d,%d,%d", fx, fy, fz);
+                op_appendf(line, sizeof line, &ln, " %d,%d,%d", fx, fy, fz);
             }
-            fputc('\n', stderr);
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
         uint32_t lpFaces = s + 0x1C + (uint32_t)(nLpV + nLpC) * 4;
         for (int f = 0; f < nLpF; f++) {
@@ -6472,10 +6482,13 @@ static uint16_t s_vh_list[32];
  * indices. */
 static void tsc_vhash_census_flush(void) {
     if (s_vh_on <= 0 || !s_vh_hashed) return;
-    fprintf(stderr, "[vhash] frame=%u hashed=%d moved=%d",
+    char line[512];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[vhash] frame=%u hashed=%d moved=%d",
             s_vh_frame, s_vh_hashed, s_vh_moved);
-    for (int k = 0; k < s_vh_listn; k++) fprintf(stderr, " %u", s_vh_list[k]);
-    fprintf(stderr, "\n");
+    for (int k = 0; k < s_vh_listn; k++) op_appendf(line, sizeof line, &ln, " %u", s_vh_list[k]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
     s_vh_hashed = s_vh_moved = s_vh_listn = 0;
 }
 
@@ -11294,14 +11307,17 @@ static void terrain_animdbg(CPUState* cpu) {
     if (probeN >= 0) {
         uint32_t lt = tenv_rd(cpu, game_layout.env.lq_tex), ht = tenv_rd(cpu, game_layout.env.hq_tex);
         if (lt && ht) {
-            fprintf(stderr, "[animprobe f=%u] lq %08x %08x | %08x %08x | hq",
+            char line[512];
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "[animprobe f=%u] lq %08x %08x | %08x %08x | hq",
                     openpete_frame, rd(cpu, lt + (uint32_t)probeN*16u), rd(cpu, lt + (uint32_t)probeN*16u + 4),
                     rd(cpu, lt + (uint32_t)probeN*16u + 8), rd(cpu, lt + (uint32_t)probeN*16u + 12));
             for (int i = 0; i < 5; i++)
-                fprintf(stderr, " %08x %08x",
+                op_appendf(line, sizeof line, &ln, " %08x %08x",
                         rd(cpu, ht + (uint32_t)probeN*game_layout.terrain.hq_stride + (uint32_t)i*8u),
                         rd(cpu, ht + (uint32_t)probeN*game_layout.terrain.hq_stride + (uint32_t)i*8u + 4));
-            fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
     }
     if (!on) return;
@@ -19113,15 +19129,18 @@ static const char* tn_lp_handoff_far_drop(const tn_facectx* c) {
     const int nc = F->quad ? 4 : 3;
     const int ci[4] = { F->i0, F->i1, F->i2, F->i3 };
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
-    fprintf(stderr, "[lpkeep] s=%u f=%d q=%d gf=%d", c->sec, c->face, F->quad, F->gapfill);
+    char line[512];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[lpkeep] s=%u f=%d q=%d gf=%d", c->sec, c->face, F->quad, F->gapfill);
     for (int q = 0; q < nc; q++) {
         const tsvert_t* V = &c->V[ci[q]];
         const lvert* P = &c->sv[ci[q]];
         bx0 = fminf(bx0, P->sx); bx1 = fmaxf(bx1, P->sx);
         by0 = fminf(by0, P->sy); by1 = fmaxf(by1, P->sy);
-        fprintf(stderr, " v%d=%d,%d,%d", q, c->ox + V->x, c->oy + V->y, c->oz + V->z);
+        op_appendf(line, sizeof line, &ln, " v%d=%d,%d,%d", q, c->ox + V->x, c->oy + V->y, c->oz + V->z);
     }
-    fprintf(stderr, " bbox=%.0f,%.0f..%.0f,%.0f\n", bx0, by0, bx1, by1);
+    op_appendf(line, sizeof line, &ln, " bbox=%.0f,%.0f..%.0f,%.0f\n", bx0, by0, bx1, by1);
+    fprintf(stderr, "%s", line);
     return NULL;
 }
 
@@ -19725,7 +19744,9 @@ static void walk_sector(tn_wctx* W, tn_wcfg* G, int vi) {
                 const int ci[4] = { i0, i1, i2, i3 };
                 const int cc[4] = { c0, c1, c2, c3 };
                 int nc = quad ? 4 : 3;
-                fprintf(stderr, "[fardbg-face] s=%d p=%d f=%d q=%d fb=%d fr=%d fogRef=%d "
+                char line[1024];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "[fardbg-face] s=%d p=%d f=%d q=%d fb=%d fr=%d fogRef=%d "
                         "abe=%d bl=%d bf=%d sil=%d lad=%d half=%d dlt=%d cl=%d,%d tp=%d,%d bpp=%d",
                         (int)i, pass, f, quad, F->fogbias, front, fogRef,
                         F->abe, F->mat.blend, blendFar, secInLOD, ladderRan,
@@ -19741,10 +19762,11 @@ static void walk_sector(tn_wctx* W, tn_wcfg* G, int vi) {
                         cf2 = rd(cpu, farBase  + (uint32_t)cc[q2]) & 0xFFFFFFu;
                         cb2 = terrain_fog_blend(cn, cf2, V->m3, fogRef);
                     }
-                    fprintf(stderr, " c%d=%.2f,%.2f,%.1f,%06X,%06X,%06X",
+                    op_appendf(line, sizeof line, &ln, " c%d=%.2f,%.2f,%.1f,%06X,%06X,%06X",
                             q2, V->sx, V->sy, V->m3, cb2, cn, cf2);
                 }
-                fputc('\n', stderr);
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             }
             /* facemap: one line per LP face with projected corners (backfaces
              * and behind-camera corners included - m3 ≤ 0 corners are marked
@@ -19753,13 +19775,16 @@ static void walk_sector(tn_wctx* W, tn_wcfg* G, int vi) {
             if (s_facemap_active && passLP && !passFill && !passBorLP) {
                 const int ci[4] = { i0, i1, i2, i3 };
                 int nc = quad ? 4 : 3;
-                fprintf(stderr, "[facemap] s=%u f=%d q=%d gf=%d flr=%d fb=%d fr=%d secdraw=%d",
+                char line[1024];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "[facemap] s=%u f=%d q=%d gf=%d flr=%d fb=%d fr=%d secdraw=%d",
                         (unsigned)i, f, quad, F->gapfill, F->floorf, F->fogbias, front, !fmDumpOnly);
                 for (int q2 = 0; q2 < nc; q2++) {
                     const lvert* V = &sv[ci[q2]];
-                    fprintf(stderr, " v%d=%.2f,%.2f,%.2f", q2, V->sx, V->sy, V->m3);
+                    op_appendf(line, sizeof line, &ln, " v%d=%.2f,%.2f,%.2f", q2, V->sx, V->sy, V->m3);
                 }
-                fputc('\n', stderr);
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             }
             /* Fill-tag inspector pick - BEFORE every drop gate, so a face the
              * gates reject is still identifiable (that is the under-fill case:
@@ -23327,10 +23352,13 @@ static void rim_cross_count(const ttri* t, int pi) {
 /** @brief Arm the cross-plane census for this feed and print the plane-to-slot map. */
 static void rim_cross_arm(void) {
     s_rim_cross_live = 1; s_rim_cross_n = 0; s_rim_cross_rim = 0;
-    fprintf(stderr, "[rim] f=%u planes=%d slot map:", openpete_frame, s_pplane_n);
+    char line[512];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[rim] f=%u planes=%d slot map:", openpete_frame, s_pplane_n);
     for (int pi = 0; pi < s_pplane_n; pi++)
-        fprintf(stderr, " %d:pn=%d->%d", pi, s_pplane[pi].pn, s_pplane_slot[pi]);
-    fprintf(stderr, "\n");
+        op_appendf(line, sizeof line, &ln, " %d:pn=%d->%d", pi, s_pplane[pi].pn, s_pplane_slot[pi]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 /** @brief Print the armed cross-plane census's totals and disarm it. */
 static void rim_cross_close(void) {
@@ -23655,12 +23683,15 @@ static void terrain_feed_native(CPUState* cpu) OP_REQUIRES(sim) {
         static int lines = 0;
         if (lines < 24) {
             lines++;
-            fprintf(stderr, "[pconf f=%u] planes=%d", openpete_frame, s_pplane_n);
+            char line[1024];
+            size_t ln = 0;
+            op_appendf(line, sizeof line, &ln, "[pconf f=%u] planes=%d", openpete_frame, s_pplane_n);
             for (int i = 0; i < s_pplane_n; i++)
-                fprintf(stderr, " [%d]p=%08X skyot=%.0f back=%.0f bbox=(%.0f,%.0f)-(%.0f,%.0f)",
+                op_appendf(line, sizeof line, &ln, " [%d]p=%08X skyot=%.0f back=%.0f bbox=(%.0f,%.0f)-(%.0f,%.0f)",
                         i, s_pplane[i].portal, s_pplane[i].ot_vz, s_pplane[i].back_vz,
                         s_pplane[i].x0, s_pplane[i].y0, s_pplane[i].x1, s_pplane[i].y1);
-            fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, "\n");
+            fprintf(stderr, "%s", line);
         }
     }
     { static int s_cap = -1, s_peak = 0;
@@ -24315,14 +24346,17 @@ static void terrain_compare(void) {
              * NN noise from grabbing an adjacent checkerboard tile. */
             int printall = op_envrow_get("OPENPETE_TERRAIN_UVALL") != NULL;
             if (((printall && bd < 6.0f) || (bd < 2.5f && (!tp_ok || !cl_ok || (!uv_ok && uv_cmp >= 2)))) && shown < want) { shown++;
-                fprintf(stderr,
+                char line[1024];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln,
                   "[uvdbg] c=(%.0f,%.0f) d=%.1f %s%s%s | NAT tp=(%d,%d) bpp=%d cl=(%d,%d) uv=[(%.0f,%.0f)(%.0f,%.0f)(%.0f,%.0f)]\n"
                   "                          | PSX tp=(%d,%d) bpp=%d cl=(%d,%d) uv=",
                   ncx, ncy, bd, tp_ok?"":"TP! ", cl_ok?"":"CL! ", uv_ok?"":"UV! ", t->tpx, t->tpy, t->bpp, t->clx, t->cly,
                   t->u[0],t->v[0],t->u[1],t->v[1],t->u[2],t->v[2],
                   gtpx, gtpy, gbpp, gclx, gcly);
-                for (int k=0;k<g->nv;k++) fprintf(stderr,"(%d,%d)",g->u[k],g->v[k]);
-                fprintf(stderr, " raw tpage=%04X clut=%04X\n", g->tpage, g->clut);
+                for (int k=0;k<g->nv;k++) op_appendf(line, sizeof line, &ln, "(%d,%d)",g->u[k],g->v[k]);
+                op_appendf(line, sizeof line, &ln, " raw tpage=%04X clut=%04X\n", g->tpage, g->clut);
+                fprintf(stderr, "%s", line);
             }
             if (bd < 2.5f) { tight++; if (!tp_ok || !cl_ok) tdis++;
                 if (uv_cmp >= 2) { uvcmp++; if (!uv_ok) uvdis++; }
@@ -24387,11 +24421,14 @@ static void terrain_compare(void) {
                     if(!(neg&&pos)) inside=1; }
                 if(inside){ int gtpx=(g->tpage&0xF)*64, gtpy=((g->tpage>>4)&1)*256;
                     int gclx=(g->clut&0x3F)*16, gcly=(g->clut>>6)&0x1FF;
-                    fprintf(stderr,"      prim#%d tp=(%d,%d) cl=(%d,%d) nv=%d xy=",q,gtpx,gtpy,gclx,gcly,g->nv);
-                    for(int k=0;k<g->nv;k++) fprintf(stderr,"(%.0f,%.0f)",g->x[k],g->y[k]);
-                    fprintf(stderr," uv=");
-                    for(int k=0;k<g->nv;k++) fprintf(stderr,"(%d,%d)",g->u[k],g->v[k]);
-                    fprintf(stderr,"\n"); gj=q; } }
+                    char line[1024];
+                    size_t ln = 0;
+                    op_appendf(line, sizeof line, &ln, "      prim#%d tp=(%d,%d) cl=(%d,%d) nv=%d xy=",q,gtpx,gtpy,gclx,gcly,g->nv);
+                    for(int k=0;k<g->nv;k++) op_appendf(line, sizeof line, &ln, "(%.0f,%.0f)",g->x[k],g->y[k]);
+                    op_appendf(line, sizeof line, &ln, " uv=");
+                    for(int k=0;k<g->nv;k++) op_appendf(line, sizeof line, &ln, "(%d,%d)",g->u[k],g->v[k]);
+                    op_appendf(line, sizeof line, &ln, "\n");
+                    fprintf(stderr, "%s", line); gj=q; } }
             /* list ALL native tris covering the point (depth order) */
             fprintf(stderr,"[point] (%.0f,%.0f) NAT covering tris:\n",px,py);
             for (int i=0;i<s_tri_n;i++){ ttri* t=&s_tri[i];
@@ -24411,10 +24448,13 @@ static void terrain_compare(void) {
                 int gtpx=(g->tpage&0xF)*64, gtpy=((g->tpage>>4)&1)*256;
                 int gclx=(g->clut&0x3F)*16, gcly=(g->clut>>6)&0x1FF;
                 int gm=(g->tpage>>7)&3, gbpp=(gm==0)?4:(gm==1)?8:16;
-                fprintf(stderr,"          (%.0f,%.0f) PSX prim#%d tex=%d tp=(%d,%d) bpp=%d cl=(%d,%d) raw tpage=%04X clut=%04X uv=",
+                char line[1024];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "          (%.0f,%.0f) PSX prim#%d tex=%d tp=(%d,%d) bpp=%d cl=(%d,%d) raw tpage=%04X clut=%04X uv=",
                     px,py,gj,g->textured,gtpx,gtpy,gbpp,gclx,gcly,g->tpage,g->clut);
-                for(int k=0;k<g->nv;k++) fprintf(stderr,"(%d,%d)",g->u[k],g->v[k]);
-                fprintf(stderr,"\n");
+                for(int k=0;k<g->nv;k++) op_appendf(line, sizeof line, &ln, "(%d,%d)",g->u[k],g->v[k]);
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             } else fprintf(stderr,"          (%.0f,%.0f) PSX none\n",px,py);
             const char* sc=strchr(p,';'); if(!sc) break; p=sc+1;
         }

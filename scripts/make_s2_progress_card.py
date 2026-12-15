@@ -28,10 +28,16 @@ level 10, visited 0-2, Idol Springs talisman, both of its orbs (mask 0x03),
 D_800646F6 = 1. The save icon (header +0x60..+0x1FF) is zeroed. Output is
 byte-identical across runs of the same build.
 
+--level takes a level name or number of the --skip-to-level table, read
+from the binary (--bin, default build/linux-release/openpete; with --base
+the binary only lists the table). The written card is read back and
+refused unless record 0 holds the level and a checksum equal to its byte
+sum.
+
 Usage:
   scripts/make_s2_progress_card.py --bin build/linux-release/openpete \\
       --out games/spyro-2/cards/idol-springs-talisman.mcr
-  scripts/make_s2_progress_card.py --base CARD --out OUT
+  scripts/make_s2_progress_card.py --base CARD --level colossus --out OUT
 """
 import argparse
 import os
@@ -42,6 +48,7 @@ import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from hostenv import sandbox  # noqa: E402
+import level_table  # noqa: E402
 
 FILE_NAME = b"BASCUS-94425SP2RR"
 BLOCK = 0x2000
@@ -105,19 +112,38 @@ def edit(card, args):
     return bytes(b)
 
 
+def verify(card, level):
+    """Returns None when record 0 of CARD holds LEVEL and its checksum, else the reason."""
+    off = file_offset(card)
+    if off is None:
+        return f"no {FILE_NAME.decode()} file"
+    r = off + HEADER
+    stored = int.from_bytes(card[r + CHECKSUM:r + CHECKSUM + 4], "little")
+    computed = sum(card[r:r + CHECKSUM]) & 0xFFFFFFFF
+    if card[r + LEVEL] != level:
+        return f"level byte {card[r + LEVEL]} != {level}"
+    if stored != computed:
+        return f"checksum 0x{stored:X} != byte sum 0x{computed:X}"
+    return None
+
+
 def main():
     """Parses the arguments, makes or reads the base card and writes the edited card."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--out", required=True)
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--bin", help="openpete binary that plays the base movie")
-    src.add_argument("--base", help="a card s2-create-save.bk2 left")
+    ap.add_argument("--bin", default="build/linux-release/openpete",
+                    help="openpete binary: lists the level table and, without --base, plays the base movie")
+    ap.add_argument("--base", help="a card s2-create-save.bk2 left")
     ap.add_argument("--disc", default="games/spyro-2/spyro-2/build/SCUS-94425.cue")
-    ap.add_argument("--level", type=int, default=10)
+    ap.add_argument("--level", default="10", help="level name or number of the --skip-to-level table")
     ap.add_argument("--visited", type=int, nargs="*", default=[0, 1, 2])
     ap.add_argument("--talisman", type=int, nargs="*", default=[2])
     ap.add_argument("--orbs", nargs="*", default=["2:0x03"], metavar="INDEX:MASK")
     args = ap.parse_args()
+    try:
+        name, args.level = level_table.resolve(level_table.levels(args.bin, "spyro-2", args.disc), args.level)
+    except (KeyError, RuntimeError) as e:
+        sys.exit(str(e))
     if args.base:
         with open(args.base, "rb") as f:
             card = f.read()
@@ -131,7 +157,12 @@ def main():
             shutil.rmtree(tmp)
     with open(args.out, "wb") as f:
         f.write(edit(card, args))
-    print(f"{args.out}: {len(card)} bytes")
+    with open(args.out, "rb") as f:
+        why = verify(f.read(), args.level)
+    if why:
+        os.remove(args.out)
+        sys.exit(f"{args.out}: refused: {why}")
+    print(f"{args.out}: {len(card)} bytes, level {name} ({args.level}), checksum verified")
 
 
 if __name__ == "__main__":

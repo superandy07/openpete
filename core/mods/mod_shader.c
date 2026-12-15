@@ -38,6 +38,7 @@
 #include "mod_mat_link.h"
 #include "mod_material_resolve.h"
 #include "mod_prepare.h"
+#include "mod_link_prefetch.h"
 
 #ifndef OPENPETE_NO_GLSLANG
 #include <glslang/build_info.h>
@@ -524,6 +525,9 @@ static size_t compile_profile(const char* src, int stage,
         return refused ? 0 : hit;
     }
     if (!t_preparing && prep_failed_has(stamp_path, key)) return 0;
+    /* The compile rewrites or removes both files: a later read opens them. */
+    openpete_mod_link_prefetch_drop(spv_path);
+    openpete_mod_link_prefetch_drop(stamp_path);
     compile_note_thread();
     /* The compile resolves includes through a copy of the context that
      * records every file it probes; the stamp keys on those files. */
@@ -1326,6 +1330,9 @@ static int openpete_mods_shader_register_locked(openpete_mod_t* self, const char
                     id, path);
         return -1;
     }
+    /* A registration after mod load (a hot reload, a live enable) may follow
+     * an edit to a file the link-cache prefetch holds: reads go to the files. */
+    (void)openpete_mod_link_prefetch_end(NULL);
     const int pin = openpete_mods_api_pin_of(self);
     int handle = -1;
     if (shader_install_parked(id, mod_dir, path, stage, pin, &handle)) return handle;
@@ -2760,6 +2767,15 @@ static int link_trace_mode(void) {
     return e && *e ? atoi(e) : 0;
 }
 
+/** @brief Withdraw the link-cache prefetch (openpete_mod_link_prefetch_end) and, under the link trace, log its engagement counts. */
+static void link_prefetch_finish(void) {
+    openpete_mod_link_prefetch_stats_t st;
+    if (!openpete_mod_link_prefetch_end(&st) || !link_trace_mode()) return;
+    OPL_INFO_F("mods", "material composition: link prefetch: %d file(s) listed, %d read ahead (%llu B), %d read(s) "
+               "served from memory, %d fallback(s) to the file, %d wait(s) on the prefetch read", st.listed,
+               st.files, st.bytes, st.hits, st.fallbacks, st.waits);
+}
+
 /** @brief Log one line per decided shader of a traced link pool job: thread, start and end from the resolve's open, and the us in each phase. */
 static void link_trace_log(const link_pool_job_t* j) {
     static const char* const k_ph[MOD_LT_N] = { "src", "key", "pre_setup", "pre_run", "pre_inc", "pre_del",
@@ -2836,7 +2852,7 @@ static int link_pool_copy_twins(link_pool_job_t* j) {
 static void chain_resolve_pending_links(void) {
     const Uint64 t0 = SDL_GetTicksNS();  /* clock-guard: wall: resolve duration for the log */
     link_pool_job_t* j = link_pool_job_new();
-    if (!j) return;
+    if (!j) { link_prefetch_finish(); return; }
     j->t0 = t0;
     if (link_trace_mode()) j->trace = calloc((size_t)j->n, sizeof(link_trace_t));
     mod_shader_t* snap = link_verify_snap(j);
@@ -2857,6 +2873,7 @@ static void chain_resolve_pending_links(void) {
                SDL_GetCurrentThreadID() == atomic_load(&s_sim_tid) ? " (the sim thread)" : "", tasks,
                atomic_load(&j->by_tasks), twins);
     link_trace_log(j);
+    link_prefetch_finish();
     link_verify(j, snap);
     link_pool_release(j);
 }
@@ -3082,6 +3099,9 @@ void openpete_mods_material_chain_sync(void) {
     const unsigned n0 = atomic_load(&s_chain_glslang);
     const Uint64 t0 = SDL_GetTicksNS();  /* clock-guard: wall: sync duration for the log */
     chain_sync_locked();
+    /* A sync that leaves no link job posted or running has read every link
+     * cache it needs: the prefetch is withdrawn (a no-op after the first). */
+    if (atomic_load(&s_links.state) == LINKS_IDLE) link_prefetch_finish();
     const Uint64 dt = SDL_GetTicksNS() - t0;  /* clock-guard: wall: sync duration for the log */
     REG_WR_END();
     OPL_INFO_F("mods", "material composition: member-set sync %.3f ms on the calling thread, %u glslang "

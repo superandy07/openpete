@@ -106,7 +106,7 @@ changes none of them.
 | `select` | {{ key("key:pad.select") }}<!-- id: key:pad.select --> | `pad:back` |
 | `dpad_up` `dpad_down` `dpad_left` `dpad_right` | arrow keys<!-- id: key:pad.dpad_up --> | d-pad |
 | `stick_up` `stick_down` `stick_left` `stick_right` | ++w++ ++s++ ++a++ ++d++<!-- id: key:pad.stick_up --> | (keyboard only) |
-| `left_x` `left_y` `right_x` `right_y` | none | `pad:leftx` <!-- id: key:pad.left_x -->, `pad:lefty` <!-- id: key:pad.left_y -->, `pad:rightx` <!-- id: key:pad.right_x -->, `pad:righty` <!-- id: key:pad.right_y --> |
+| `left_x` `left_y` `right_x` `right_y` | none | {{ key_pad("key:pad.left_x") }} <!-- id: key:pad.left_x -->, {{ key_pad("key:pad.left_y") }} <!-- id: key:pad.left_y -->, {{ key_pad("key:pad.right_x") }} <!-- id: key:pad.right_x -->, {{ key_pad("key:pad.right_y") }} <!-- id: key:pad.right_y --> |
 
 ### OpenPete keys (`[keys.host]`)
 
@@ -116,7 +116,7 @@ changes none of them.
 | `devui` | {{ key("key:host.devui") }}<!-- id: key:host.devui --> | open the [dev overlay](../playing/dev-overlay.md); close it on release |
 | `devui_up` `devui_down` `devui_left` `devui_right` | d-pad, left stick<!-- id: key:host.devui_up --> | move in the dev overlay |
 | `devui_activate` / `devui_cancel` | `pad:south` / `pad:east`<!-- id: key:host.devui_activate --> | activate or leave the focused item in the dev overlay |
-| `devui_menu` | `pad:west`<!-- id: key:host.devui_menu --> | dev overlay: change a value with the d-pad; hold to switch windows |
+| `devui_menu` | {{ key_pad("key:host.devui_menu") }}<!-- id: key:host.devui_menu --> | dev overlay: change a value with the d-pad; hold to switch windows |
 | `devui_slower` / `devui_faster` | `pad:leftshoulder` / `pad:rightshoulder`<!-- id: key:host.devui_slower --> | dev overlay: smaller or larger steps; previous or next window |
 | `menu_up` `menu_down` `menu_left` `menu_right` | arrow keys, d-pad, left stick<!-- id: key:host.menu_up --> | move in the settings menu; `menu_right` is also `pad:south` |
 | `menu_select` | ++enter++, `pad:south`<!-- id: key:host.menu_select --> | activate the selected row |
@@ -137,7 +137,7 @@ changes none of them.
 | `fly_up` / `fly_down` | ++space++, `pad:rightshoulder` / ++left-shift++, `pad:leftshoulder`<!-- id: key:host.fly_up --> | free camera: rise / descend |
 | `look_up` `look_down` `look_left` `look_right` | arrow keys<!-- id: key:host.look_up --> | free camera: turn |
 | `speed_up` / `speed_down` | ++bracket-right++, `pad:righttrigger` / ++bracket-left++, `pad:lefttrigger`<!-- id: key:host.speed_up --> | free camera: faster / slower |
-| `fly_axis_x` `fly_axis_y` | `pad:leftx`<!-- id: key:host.fly_axis_x -->, `pad:-lefty`<!-- id: key:host.fly_axis_y --> | free camera: move axes |
+| `fly_axis_x` `fly_axis_y` | {{ key_pad("key:host.fly_axis_x") }}<!-- id: key:host.fly_axis_x -->, {{ key_pad("key:host.fly_axis_y") }}<!-- id: key:host.fly_axis_y --> | free camera: move axes |
 | `look_axis_x` `look_axis_y` | `pad:rightx,mouse:x`<!-- id: key:host.look_axis_x -->, `pad:-righty,mouse:-y`<!-- id: key:host.look_axis_y --> | free camera: look axes |
 | `interp_toggle` | {{ key("key:host.interp_toggle") }}<!-- id: key:host.interp_toggle --> | toggle [frame interpolation](../help/glossary.md#frame-interpolation) |
 | `lod_toggle` | {{ key("key:host.lod_toggle") }}<!-- id: key:host.lod_toggle --> | toggle [extended detail](../help/glossary.md#extended-detail) |

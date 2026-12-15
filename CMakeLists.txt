@@ -1380,6 +1380,24 @@ if(OPENPETE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/CMake
             WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
     endforeach()
 
+    # Menus over a --skip-to-level arrival: every row of
+    # games/<slug>/corpus/skip-progress.manifest replays a movie that opens a
+    # menu whose loop assumes a player's progress (Spyro 2's guidebook cursor
+    # search, Spyro 3's Atlas page walk) and presses into it; a row passes on
+    # exit 0 with no hang watchdog line, no unmapped guest access, and the
+    # movie's last press delivered. One row per game with a manifest.
+    foreach(_skip_game spyro-2 spyro-3)
+        add_test(NAME skip_progress_${_skip_game}
+                 COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/harness/check_skip_progress.sh
+                         --game ${_skip_game} --build-dir=${CMAKE_BINARY_DIR})
+        set_tests_properties(skip_progress_${_skip_game} PROPERTIES
+            LABELS "slow;skip-targets"
+            RESOURCE_LOCK openpete_game
+            TIMEOUT 900
+            SKIP_RETURN_CODE 64
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    endforeach()
+
     # Host-loop decision trace: every headless row of
     # games/<slug>/corpus/loop-trace.manifest (the attract-demo boot, the bk2
     # rows under runahead, state stress, stress rewind and rewind hold, the

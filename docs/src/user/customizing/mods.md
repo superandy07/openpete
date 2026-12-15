@@ -82,13 +82,13 @@ and `openpete.log` names the mod. A mod that failed to compile is not
 compiled again until its sources, the mod SDK or the compiler change;
 `--compile-mods` retries it.
 
-`--compile-mods` <!-- id: flag:--compile-mods --> compiles every mod with
+{{ flag("flag:--compile-mods") }} <!-- id: flag:--compile-mods --> compiles every mod with
 `src/` in the mods folder, listed in `enabled.txt` or not, then exits; the
 exit status is nonzero when a compile fails.
 
 `--mod-hot-reload [0|1]`<!-- id: flag:--mod-hot-reload --> (config key
 `mod_hot_reload`, variable `OPENPETE_MOD_HOT_RELOAD`, default
-`0`<!-- id: knob:mod_hot_reload -->) is for mod authors: a running mod with
+`{{ default("knob:mod_hot_reload") }}`<!-- id: knob:mod_hot_reload -->) is for mod authors: a running mod with
 `src/` is compiled and reloaded in place when its files change. The
 [modding guide](../../modding/testing-and-iteration.md#hot-reload)
 describes it.
@@ -107,7 +107,7 @@ changes that code, openpete puts the original bytes back and `openpete.log`
 names the mod.
 
 `--scan-guard 0|1`<!-- id: flag:--scan-guard --> (config key `scan_guard`,
-variable `OPENPETE_SCAN_GUARD`, default `1`<!-- id: knob:scan_guard -->)
+variable `OPENPETE_SCAN_GUARD`, default `{{ default("knob:scan_guard") }}`<!-- id: knob:scan_guard -->)
 turns this off with `0`: the mod's change stays, the log says once at
 start that the guard is off, and mod code runs without the check's cost. A
 mod's change can then set off the game's anti-piracy measures. The flag has

@@ -43,6 +43,7 @@
 #include "features/cutscene_skip.h"
 #include "features/skip_to_area.h"
 #include "features/level_skip.h"
+#include "openpete_pad_inject.h"
 
 #include <stdio.h>
 
@@ -57,6 +58,9 @@
 #define S3_GAME_STATE       0x8006E344u
 #define S3_LOAD_STAGE       0x8006C518u
 #define S3_DEMO_ENDED       0x8006C7E4u   /* func_80050F18's demo-end flag */
+#define S3_LEVEL_SLOTS      0x80066FCCu   /* D_80066FCC: level number -> index */
+#define S3_VISITED          0x80071FB0u   /* D_80071FB0: bytes [index] */
+#define S3_HOMEWORLDS       4u            /* homeworld levels 10, 20, 30, 40 */
 
 #define S3_GS_CUTSCENE       6u
 #define S3_SUBSTATE_IDLE     1u
@@ -126,8 +130,12 @@ int spyro3_level_resolve(const char* arg) {
 }
 
 int spyro3_skip_gameplay_live(CPUState* cpu) {
-    return cpu->read_word(S3_LOAD_STAGE) == S3_LOAD_RESIDENT &&
+    return spyro3_skip_level_resident(cpu) &&
            cpu->read_word(S3_GAME_STATE) == S3_GS_GAMEPLAY;
+}
+
+int spyro3_skip_level_resident(CPUState* cpu) {
+    return cpu->read_word(S3_LOAD_STAGE) == S3_LOAD_RESIDENT;
 }
 
 /** @brief Reports whether the picked level's entry sequence has begun: resident, and fading in, in a speech or in gameplay.
@@ -235,6 +243,31 @@ static int skip_hold(CPUState* cpu) {
     return 1;
 }
 
+/** @brief Marks visited the homeworld of every world up to the current level's.
+ *
+ * Runs once on the playable edge. The Atlas's Left handler
+ * (func_atlas_800799B0) walks the page D_atlas_8007ADE6 down from a
+ * homeworld page until D_80071FB0[D_80066FCC[10 * page]] is nonzero
+ * (0x80079C0C-0x80079C48), with no floor; with Sunrise Spring's byte clear
+ * the page runs negative and the Atlas reads its name table out of range.
+ * Play sets Sunrise Spring's byte at New Game (func_title_8007566C,
+ * 0x80077074) and each level's on its load (func_8002B810, 0x8002B870), so
+ * a player in world w has entered the homeworlds of worlds 1 through w.
+ * Levels 50 and above mark the four homeworlds.
+ * @param cpu The guest CPU state.
+ * @param target The level number, for the log line. */
+static void skip_reached(CPUState* cpu, int target) {
+    uint32_t worlds = cpu->read_word(S3_CURRENT_LEVEL) / 10u;
+    if (worlds > S3_HOMEWORLDS) worlds = S3_HOMEWORLDS;
+    for (uint32_t w = 1; w <= worlds; w++) {
+        const uint32_t idx = cpu->read_byte(S3_LEVEL_SLOTS + 10u * w);
+        cpu->write_byte(S3_VISITED + idx, 1u);
+        fprintf(stderr, "[skip-to-level] homeworld level %u index %u marked "
+                        "visited (level=%d)\n",
+                (unsigned)(10u * w), (unsigned)idx, target);
+    }
+}
+
 /* An armed --skip-to-area watch decides first, then a --skip-to-cutscene
  * watch; with neither, the first fade-in, speech or live tick after the
  * pick. The fail-safe deadline re-sets on each game.state 6 (cutscene)
@@ -251,12 +284,23 @@ const level_skip_game_t spyro3_level_skip = {
     .restore         = skip_restore,
     .hold            = skip_hold,
     .playable        = spyro3_skip_gameplay_live,
+    .reached         = skip_reached,
     .presentable     = skip_presentable,
     .watches         = k_watches,
     .n_watches       = sizeof k_watches / sizeof k_watches[0],
     .rearm_word      = S3_GAME_STATE,
     .rearm_value     = S3_GS_CUTSCENE,
 };
+
+int spyro3_skip_speech_press(CPUState* cpu, int level, uint32_t frame_counter) {
+    if (!level_skip_picked() ||
+        cpu->read_word(S3_LOAD_STAGE) != S3_LOAD_RESIDENT ||
+        cpu->read_word(S3_GAME_STATE) != S3_GS_SPEECH ||
+        cpu->read_word(S3_CURRENT_LEVEL) != (uint32_t)level)
+        return 0;
+    if ((frame_counter & 1u) == 0u) openpete_pad_inject(OPENPETE_PAD_CROSS, 1u);
+    return 1;
+}
 
 void spyro3_skip_end_demo(CPUState* cpu) { cpu->write_word(S3_DEMO_ENDED, 1u); }
 

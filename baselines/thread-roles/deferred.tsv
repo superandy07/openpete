@@ -1,9 +1,10 @@
 # mutable globals whose demand cascades, each row with its annotator chain
 # key-columns: 3
 # written-by: annotator
-# head: 6cb2d187e8f64728528058a100a078660e5a4330
+# head: 873ff924ae86e2a0992d6c97c5094149db50c398
 file	function	name	kind	form	note
 core/host/memcard.c	-	s_mg	static	-	role=sim; reason=memcard.c s_mg: the card merge scratch image and counters join the slot images s_card and s_disk, which have no form; sim ownership reaches 62 psyq thunk functions and the atexit summary; ORPHAN mc_merge_summary (non-call reference); chain s_mg <- ?
+core/mods/mod_shader.c	-	s_links	static	-	role=sim; reason=s_links: the posted link job is published by the member-set sync and claimed and decided by nr_chain_links_task on the compile pool through its atomic state; sim demand ends at nr_chain_links_task, a non-call reference; ORPHAN nr_chain_links_task (non-call reference); chain openpete_mods_material_chain_links_resolve <- ? <- s_links <- ?
 core/renderer/native_render.c	-	s_scene_game_tick	static	-	role=sim; reason=s_scene_game_tick and s_mark_tick: the loop-anchor tick of the open native scene and of each render-path mark, written and read by the game render on the sim fiber; the sim demand ends at a function with no binding-table row; ORPHAN aux_append (no call site, no row); chain list_open <- ? <- spyro_native_canon_epoch_stamp <- ? <- capture_note <- ? <- openpete_native_scene_note_game_capture <- ? <- s_scene_game_tick <- ?
 games/common/renderer/interp_regions_gen.c	-	s_view_set	static	-	role=sim; reason=sim-fiber render-path globals named by the simple-moby view-set admission; sim demand ends at over-passes-40, entry_install, s23_simple_job_run, s23_reveal_record; OVER over-passes-40; chain (none printed)
 games/common/renderer/moby.c	-	s_canon_simple_epoch	static	-	role=sim; reason=sim-fiber render-path globals named by the simple-moby view-set admission; sim demand ends at over-passes-40, entry_install, s23_simple_job_run, s23_reveal_record; OVER over-passes-40; chain (none printed)

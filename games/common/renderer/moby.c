@@ -32,6 +32,7 @@
 
 #include "openpete_fiber.h"  /* openpete_feed_key_now: instrument line labels */
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "feature_registry.h"
 #include "renderer/orchestrator.h"  /* the canonical-render epoch + producer-camera brackets */
 #include "renderer/moby.h"          /* this feeder's exported entries */
@@ -3436,24 +3437,27 @@ static int special_census_on(void) {
  * with their distinct mobys (moby_tint_census).
  * Clears the box count. */
 static void special_census_report(void) {
-    fprintf(stderr, "[moby-special vbl=%u] faces=%ld bit5=%ld(mat0=%ld) bit4=%ld(m=%08X vbl=%u) modes",
+    char line[2048];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[moby-special vbl=%u] faces=%ld bit5=%ld(mat0=%ld) bit4=%ld(m=%08X vbl=%u) modes",
             openpete_frame, s_cen_faces, s_cen_bit5, s_cen_mat0, s_cen_bit4,
             s_cen_bit4_moby, s_cen_bit4_vbl);
     for (int m = 0; m < 8; m++)
         if (s_cen_mode[m])
-            fprintf(stderr, " %d:%ld(m=%08X vbl=%u)", m, s_cen_mode[m],
+            op_appendf(line, sizeof line, &ln, " %d:%ld(m=%08X vbl=%u)", m, s_cen_mode[m],
                     s_cen_mode_moby[m], s_cen_mode_vbl[m]);
-    fprintf(stderr, " | mats");
+    op_appendf(line, sizeof line, &ln, " | mats");
     for (int i = 0; i < CEN_MATS && s_cen_mat_n[i]; i++)
-        fprintf(stderr, " %08X:%ld", s_cen_mat[i], s_cen_mat_n[i]);
+        op_appendf(line, sizeof line, &ln, " %08X:%ld", s_cen_mat[i], s_cen_mat_n[i]);
     if (s_cen_box_n)
-        fprintf(stderr, " | box=(%.0f,%.0f)-(%.0f,%.0f) n=%d",
+        op_appendf(line, sizeof line, &ln, " | box=(%.0f,%.0f)-(%.0f,%.0f) n=%d",
                 s_cen_bx0, s_cen_by0, s_cen_bx1, s_cen_by1, s_cen_box_n);
-    fprintf(stderr, " | tint=%ld", s_cen_tint);
+    op_appendf(line, sizeof line, &ln, " | tint=%ld", s_cen_tint);
     for (int i = 0; i < CEN_TINT && s_cen_tint_n[i]; i++)
-        fprintf(stderr, " %08X:%ld(mat=%08X vbl=%u)", s_cen_tint_moby[i], s_cen_tint_n[i],
+        op_appendf(line, sizeof line, &ln, " %08X:%ld(mat=%08X vbl=%u)", s_cen_tint_moby[i], s_cen_tint_n[i],
                 s_cen_tint_mat[i], s_cen_tint_vbl[i]);
-    fprintf(stderr, "\n");
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
     s_cen_box_n = 0;
 }
 /** @brief Count one walked face into the special-face census.
@@ -6053,14 +6057,17 @@ static void mnear_store(uint32_t moby, uint32_t fkey, const proj_xy* const p[3],
     if (!r) return;
     if ((unsigned long)s_mnear_at == s_mnear_key && s_mnear_at > 1 &&
         (p[0]->unr | p[1]->unr | p[2]->unr)) {
-        fprintf(stderr, "[mnear-face key=%u] ext=%d moby=%08X fkey=%08X tex=%d tp=(%d,%d) clut=(%d,%d) bpp=%d blend=%d",
+        char line[1024];
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[mnear-face key=%u] ext=%d moby=%08X fkey=%08X tex=%d tp=(%d,%d) clut=(%d,%d) bpp=%d blend=%d",
                 s_mnear_key, s_mnear_ext, moby, fkey, m->tex, m->tpx, m->tpy, m->clx, m->cly,
                 m->bpp, m->blend);
         for (int k = 0; k < 3; k++)
-            fprintf(stderr, " v%d=(%.1f,%.1f w=%.2f vz=%.1f uv=%.2f,%.2f c=%06X unr=%d)", k,
+            op_appendf(line, sizeof line, &ln, " v%d=(%.1f,%.1f w=%.2f vz=%.1f uv=%.2f,%.2f c=%06X unr=%d)", k,
                     p[k]->sx, p[k]->sy, p[k]->tvz, p[k]->vz, uv[k][0], uv[k][1],
                     col[k] & 0xFFFFFFu, p[k]->unr);
-        fputc('\n', stderr);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
     double e = 0.0;
     for (int k = 0; k < 3; k++) {
@@ -6314,11 +6321,14 @@ static void mnear_sel_count(mnear_row_t* r, const proj_xy* const v[4], unsigned 
         const int vis = mnear_tri_visible(t);
         if (lost) { r->lost++; r->lostvis += vis; } else { r->back++; r->backvis += vis; }
         if (s_mnear_at < 2 || (unsigned long)s_mnear_at != s_mnear_key || !vis) continue;
-        fprintf(stderr, "[mnear-sel key=%u] kind=%s moby=%08X ext=%d view=(%.3f,%.3f,%.3f) n=%d",
+        char line[512];
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[mnear-sel key=%u] kind=%s moby=%08X ext=%d view=(%.3f,%.3f,%.3f) n=%d",
                 s_mnear_key, lost ? "lost" : "back", r->moby,
                 moby_pinned_extent(t), s_view.xlo, s_view.xhi, 2.0 * s_view.ofy, n);
-        for (int k = 0; k < n; k++) fprintf(stderr, " (%.2f,%.2f)", xy[k][0], xy[k][1]);
-        fputc('\n', stderr);
+        for (int k = 0; k < n; k++) op_appendf(line, sizeof line, &ln, " (%.2f,%.2f)", xy[k][0], xy[k][1]);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
 }
 
@@ -9387,11 +9397,14 @@ static void class_colour_tally_add(class_colour_tally_t* t, uint16_t cls, uint32
  * @param t The tally. */
 static void class_colour_tally_report(const class_colour_tally_t* t) {
     if (t->cls < 0) return;
-    fprintf(stderr, "[moby-walk-class %s vbl=%u cls=%03X] pairedVerts=%ld exact=%ld |",
+    char line[512];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[moby-walk-class %s vbl=%u cls=%03X] pairedVerts=%ld exact=%ld |",
             s_cur_mat, openpete_frame, t->cls, t->n, t->exact);
     for (int q = 0; q < t->np; q++)
-        fprintf(stderr, " %06X->%06X:%ld", t->w[q], t->p[q], t->k[q]);
-    fprintf(stderr, "\n");
+        op_appendf(line, sizeof line, &ln, " %06X->%06X:%ld", t->w[q], t->p[q], t->k[q]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /* One moby's walk-triangle precision under OPENPETE_MOBY_VERIFY_MOBY=<hex
@@ -9550,12 +9563,15 @@ static const int* compare_walk_vs_prims(void) {
                     if (s_gte[pi].x[k] >= px0 && s_gte[pi].x[k] <= px1 &&
                         s_gte[pi].y[k] >= py0 && s_gte[pi].y[k] <= py1) in = 1;
                 if (!in) continue;
-                fprintf(stderr, "  [pbox vbl=%u] code=%02X tex=%d clut=%04X tpage=%04X", openpete_frame,
+                char line[512];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "  [pbox vbl=%u] code=%02X tex=%d clut=%04X tpage=%04X", openpete_frame,
                         s_gte[pi].code, s_gte[pi].textured, s_gte[pi].clut & 0xFFFFu, s_gte[pi].tpage & 0xFFFFu);
                 for (int k = 0; k < s_gte[pi].nv; k++)
-                    fprintf(stderr, " (%.0f,%.0f)%06X[%d,%d]", s_gte[pi].x[k], s_gte[pi].y[k],
+                    op_appendf(line, sizeof line, &ln, " (%.0f,%.0f)%06X[%d,%d]", s_gte[pi].x[k], s_gte[pi].y[k],
                             s_gte[pi].rgb[k] & 0xFFFFFFu, s_gte[pi].u[k], s_gte[pi].v[k]);
-                fprintf(stderr, "\n");
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             }
         }
     }
@@ -9580,15 +9596,18 @@ static const int* compare_walk_vs_prims(void) {
                     if (w->v[k].sx >= wx0 && w->v[k].sx <= wx1 &&
                         w->v[k].sy >= wy0 && w->v[k].sy <= wy1) in = 1;
                 if (!in) continue;
-                fprintf(stderr, "  [wbox vbl=%u] m=%08X k=%08X tex=%d tp=(%d,%d) clut=(%d,%d) bpp=%d blend=%d spec=%u",
+                char line[512];
+                size_t ln = 0;
+                op_appendf(line, sizeof line, &ln, "  [wbox vbl=%u] m=%08X k=%08X tex=%d tp=(%d,%d) clut=(%d,%d) bpp=%d blend=%d spec=%u",
                         openpete_frame, s_wtri_moby[wi], s_wtri_fkey[wi], w->textured,
                         w->tpage_x, w->tpage_y, w->clut_x, w->clut_y, w->bpp, w->blend,
                         (unsigned)s_wtri_special[wi]);
                 for (int k = 0; k < 3; k++)
-                    fprintf(stderr, " (%.2f,%.2f)%06X[%.2f,%.2f]{%.1f,%.1f,%.1f}",
+                    op_appendf(line, sizeof line, &ln, " (%.2f,%.2f)%06X[%.2f,%.2f]{%.1f,%.1f,%.1f}",
                             w->v[k].sx, w->v[k].sy, w->v[k].rgb & 0xFFFFFFu,
                             w->v[k].u, w->v[k].v, w->v[k].ex, w->v[k].ey, w->v[k].ez);
-                fprintf(stderr, "\n");
+                op_appendf(line, sizeof line, &ln, "\n");
+                fprintf(stderr, "%s", line);
             }
         }
     }
@@ -12538,18 +12557,20 @@ static void moby_tri_debug(void) {
         float cx = (w->v[0].sx + w->v[1].sx + w->v[2].sx) / 3.0f;
         float cy = (w->v[0].sy + w->v[1].sy + w->v[2].sy) / 3.0f;
         if (cx < tx0 || cx > tx1 || cy < ty0 || cy > ty1) continue;
-        fprintf(stderr, "[mtri] vbl=%u i=%d m=%08X k=%08X tex=%d tp=%d,%d cl=%d,%d bl=%d fr=%d ui=%d "
+        char line[1024];
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[mtri] vbl=%u i=%d m=%08X k=%08X tex=%d tp=%d,%d cl=%d,%d bl=%d fr=%d ui=%d "
                         "dofs=%d mg=%d ct=%d rk=%d bk=%d",
                 openpete_frame, i, s_wtri_moby[i], s_wtri_fkey[i], w->textured,
                 w->tpage_x, w->tpage_y, w->clut_x, w->clut_y, w->blend,
                 s_wtri_front[i], s_wtri_ui[i], s_wtri_dofs[i], s_wtri_mangle[i],
                 (int)s_wtri_contest[i], s_nrank[i], s_wtri_otk[i]);
         for (int k = 0; k < 3; k++)
-            fprintf(stderr, " v%d=%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%06X", k,
+            op_appendf(line, sizeof line, &ln, " v%d=%.2f,%.2f,%.1f,%.1f,%.2f,%.2f,%06X", k,
                     w->v[k].sx, w->v[k].sy, w->v[k].vz, w->v[k].tvz,
                     w->v[k].u, w->v[k].v, w->v[k].rgb & 0xFFFFFF);
-        fprintf(stderr, " ck=%.1f", moby_tri_contest_key(i, 0));
-        fputc('\n', stderr);
+        op_appendf(line, sizeof line, &ln, " ck=%.1f\n", moby_tri_contest_key(i, 0));
+        fprintf(stderr, "%s", line);
     }
 }
 
@@ -12641,17 +12662,18 @@ static int moby_class_true_depth(uint16_t cls, uint32_t stbit) {
 
 /** @brief Report whether a moby class draws by the game's key order against terrain.
  *
- * The class is game_layout.moby.key_order (Spyro 3's sub-area door effect,
- * whose stars and swirl lie behind the door's terrain plate in true depth
- * and sort in front of it by key) under its game.state values. Its keyed
- * faces mark the actor key image, and a terrain fragment keyed behind the
- * marked key yields the pixel.
+ * The class is named by an entry of game_layout.moby.key_order whose
+ * game.state values hold this walk's state (moby_cls_state_match): a class
+ * that lies behind terrain in true depth and sorts in front of it by key.
+ * Its keyed faces mark the actor key image, and a terrain fragment keyed
+ * behind the marked key yields the pixel.
  * @param cls The moby's m_Class.
  * @param stbit moby_walk_state_bit for this walk.
- * @return 1 for that class, 0 otherwise or when the game names none. */
+ * @return 1 for a listed class, 0 otherwise. */
 static int moby_class_draws_by_key(uint16_t cls, uint32_t stbit) {
-    return game_layout.moby.key_order.cls != 0u &&
-           moby_cls_state_match(&game_layout.moby.key_order, cls, stbit);
+    for (int k = 0; k < game_layout.moby.key_order_n; k++)
+        if (moby_cls_state_match(&game_layout.moby.key_order[k], cls, stbit)) return 1;
+    return 0;
 }
 
 /** @brief The state byte (game_layout.moby.state_off) the terrain-order entry tests, read from guest memory once per moby run of a push.
@@ -14080,13 +14102,16 @@ static struct { long emits, faces, bad_tris, bad_state, refused; long n[PFC_BAND
 /** @brief Print the check's totals, with the mean serial and fanned-out microseconds per face-count band.
  * @param tag Why the line prints. */
 static void pfc_print(const char* tag) {
-    fprintf(stderr, "[push-fanout-check %s] emits=%ld faces=%ld mismatched_tris=%ld mismatched_state=%ld refused=%ld |",
+    char line[256 + PFC_BANDS * 96];   /* totals, then one entry per band */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[push-fanout-check %s] emits=%ld faces=%ld mismatched_tris=%ld mismatched_state=%ld refused=%ld |",
             tag, s_pfc.emits, s_pfc.faces, s_pfc.bad_tris, s_pfc.bad_state, s_pfc.refused);
     for (int b = 0; b < PFC_BANDS; b++)
         if (s_pfc.n[b])
-            fprintf(stderr, " <%d: n=%ld ser=%.1f par=%.1f", k_pfc_band[b], s_pfc.n[b],
+            op_appendf(line, sizeof line, &ln, " <%d: n=%ld ser=%.1f par=%.1f", k_pfc_band[b], s_pfc.n[b],
                     s_pfc.ser_ns[b] / s_pfc.n[b] / 1000.0, s_pfc.par_ns[b] / s_pfc.n[b] / 1000.0);
-    fputc('\n', stderr);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /** @brief atexit hook: print the check's final totals. */
@@ -14388,10 +14413,13 @@ static void compare_and_report(int nrec) {
      * A record with many native verts but ~0 matches is mis-projected (the
      * residual). w0 = the record flags word (LP/HP + per-axis sign). */
     if (nrec <= 8) {
-        fprintf(stderr, "[moby-recs vbl=%u]", openpete_frame);
+        char line[512];
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[moby-recs vbl=%u]", openpete_frame);
         for (int r = 0; r < nrec && r < 16; r++)
-            fprintf(stderr, " rec%d{nat=%d hit=%d}", r, rnat[r], rmatch[r]);
-        fprintf(stderr, "\n");
+            op_appendf(line, sizeof line, &ln, " rec%d{nat=%d hit=%d}", r, rnat[r], rmatch[r]);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
     }
 }
 

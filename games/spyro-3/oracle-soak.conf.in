@@ -1,0 +1,50 @@
+# Soak oracle session recipe template (Spyro 3). tests/harness/soak_oracle.sh
+# bless fills the @...@ fields and writes the result to the session's
+# directory as recipe.conf, which scripts/capture_psx_oracle_ds.sh --game
+# spyro-3 --recipe and tests/harness/check_psx_oracle.sh --game spyro-3
+# --recipe then source. The card-present recipe's recorders
+# (games/spyro-3/oracle-card.conf) plus:
+#   - slot 1 imports the session's fixture (scripts/make_s3_level_card.py:
+#     the save record's currentLevel the session's level), checked on import against
+#     CARD1_FIXTURE, the card as the reference booted with it, which
+#     openpete's run copies to a scratch path; slot 2 is empty;
+#   - the card the reference left after the last record is exported to
+#     CARD1_END, which the gate compares with the card openpete left;
+#   - the movie is the recording run's consume-keyed movie (rec.bk2: the
+#     load movie's presses, then the soak's random rows and the menu-exit
+#     presses, as the guest consumed them), stick bytes delivered as
+#     recorded, each row one VBL early on the reference (--bk2-lead 1);
+#   - @RCNT2@ is --rcnt2-pc 0x8004F6A4 when the recording entered
+#     func_8004F6A0, the root counter 2 read (the new-game reset
+#     func_80054E5C, which the game-over update func_80054B64 and
+#     func_8002AB38 call), else empty: the capture refuses a recorder that
+#     saw no read.
+# No card window. FRAMES is the recording's loop-anchor entries less 50, so
+# the trace ends before openpete's replay of the movie does. A session
+# leaves regions constant and starts few streams: the music-routing bounds
+# and the constant-region refusal are information, read by soak_oracle.sh.
+# Generated, never committed.
+source games/spyro-3/oracle-card.conf
+SOAK_GAME=spyro-3
+SOAK_LEVEL=@LEVEL@
+SOAK_LEVEL_WORD=0x8006C5BC
+SOAK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GOLDEN="$SOAK_DIR/trace.bin"
+FRAMES=@FRAMES@
+CARD1_IMPORT="$SOAK_DIR/fixture.mcr"
+CARD1_SOURCE_RECIPE=""
+CARD1_FIXTURE="$GOLDEN.card1.mcd"
+CARD1_END="$GOLDEN.card1-end.mcd"
+MOVIE="$SOAK_DIR/rec.bk2"
+_soak_args=(); _prev=""
+for _a in "${CAPTURE_ARGS[@]}"; do
+    [[ "$_a" == --card-export || "$_prev" == --card-export ]] || _soak_args+=("$_a")
+    _prev="$_a"
+done
+CAPTURE_ARGS=("${_soak_args[@]}" --card-import "$CARD1_IMPORT" --card-export "$CARD1_FIXTURE"
+    --card-export-end "$CARD1_END" --bk2 "$MOVIE" --bk2-consume-pc 0x8003A584 --bk2-lead 1 @RCNT2@)
+RUN_ARGS=(--no-card2 --bk2 "$MOVIE")
+MODE_RT_CLEARED_MIN=0
+READS_RT_CLEAR_MAX=0
+CONSTANT_REGIONS_REASON="a single-level soak session"
+unset _a _prev _soak_args

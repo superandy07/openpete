@@ -1,0 +1,8 @@
+# Soak oracle sessions of Spyro 3, checked by tests/harness/soak_oracle.sh
+# check --game spyro-3 --all and blessed by bless --all. One row per
+# session: level (a name of the --skip-to-level table), seed, span in VBLs.
+# A session's directory is generated, never committed.
+molten_crater 0 2500
+buzzs_dungeon 0 2500
+cloud_spires 0 2500
+enchanted_towers 0 2500

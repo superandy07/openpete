@@ -163,6 +163,7 @@ void level_skip_on_tick(const level_skip_game_t* g, CPUState* cpu,
              : g->playable(cpu) ? SKIP_REACHED : SKIP_PICKED;
     release_tick(g, cpu, frame_counter);
     if (next == s_phase) return;
+    if (next == SKIP_REACHED && g->reached) g->reached(cpu, s_target);
     s_phase  = next;
     s_target = 0;
     fprintf(stderr, "[skip-to-level] demo-mode hold ends at vbl=%u\n",

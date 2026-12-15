@@ -83,6 +83,7 @@
 #include "openpete_native_render.h"
 #include "mod_glsl.h"
 #include "mod_prepare.h"
+#include "mod_link_prefetch.h"
 #include "volk.h"
 
 #include <SDL3/SDL.h>
@@ -389,6 +390,17 @@ mod_prep_job_t *mod_prep_submit(const char *tag, mod_prep_fn run, void *arg, voi
 }
 /** @brief Stub of the prepare worker's release. */
 void mod_prep_release(mod_prep_job_t *job) { (void)job; }
+/** @brief Stub of the link-cache prefetch's drop: no table is published. */
+void openpete_mod_link_prefetch_drop(const char *path) { (void)path; }
+/** @brief Stub of the link-cache prefetch's end: no table is published, so the counts are zero.
+ *
+ * @param out Receives zero counts; may be NULL.
+ * @return 0. */
+int openpete_mod_link_prefetch_end(openpete_mod_link_prefetch_stats_t *out)
+{
+    if (out) memset(out, 0, sizeof *out);
+    return 0;
+}
 
 /** @brief Return a fixed source text for any path, so the registry takes the compile route.
  *

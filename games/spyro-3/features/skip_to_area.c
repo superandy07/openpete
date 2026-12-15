@@ -19,7 +19,8 @@
 // collect) and requires the area word to equal props+64, so the request's
 // route is gameplay live (game.state 0, loadStage -1) in area 0 with
 // isDemoMode clear, on the target level. A level whose first visit opens a
-// speech (Frozen Altars) waits in game.state 1 until the speech ends.
+// speech (Frozen Altars) waits in game.state 1 for a press; while the request
+// waits there the module presses Cross through it (spyro3_skip_speech_press).
 //
 // Release: game.state 13 (GAMESTATE_LOADING_SUBLEVEL, EnterSubArea's own
 // store) seen after the call, then gameplay live with the area word
@@ -164,6 +165,7 @@ int spyro3_area_resolve(const char* arg, int* out_area) {
 typedef enum {
     AREA_IDLE = 0,
     AREA_ARMED,     /* waiting for the level's first live tick in area 0 */
+    AREA_SPEECH,    /* AREA_ARMED, on the level's entry speech: Cross pressed */
     AREA_QUEUED,    /* the EnterSubArea request waits in the transition queue */
     AREA_CALLED,    /* EnterSubArea ran; waiting for game.state 13 */
     AREA_LOADING,   /* game.state 13 seen; waiting for the sub-area */
@@ -273,8 +275,16 @@ static void area_enqueue(CPUState* cpu) {
 void spyro3_area_on_tick(CPUState* cpu, uint32_t frame_counter) {
     /* A speculative tick's guest state rolls back; the phase would not. */
     if (s_phase == AREA_IDLE || openpete_speculative) return;
-    if (s_phase == AREA_ARMED) {
-        if (spyro3_skip_level_picked() && area_route(cpu)) area_enqueue(cpu);
+    if (s_phase == AREA_ARMED || s_phase == AREA_SPEECH) {
+        if (spyro3_skip_level_picked() && area_route(cpu)) {
+            area_enqueue(cpu);
+        } else if (spyro3_skip_speech_press(cpu, s_level, frame_counter) &&
+                   s_phase != AREA_SPEECH) {
+            s_phase = AREA_SPEECH;
+            OPL_INFO_F("skip-to-area", "level %d entry speech, pressing Cross "
+                       "on alternating ticks from frame=%u", s_level,
+                       (unsigned)frame_counter);
+        }
     } else if (s_phase == AREA_CALLED) {
         if (cpu->read_word(S3_GAME_STATE) == S3_GS_LOADING_SUBLEVEL)
             s_phase = AREA_LOADING;

@@ -57,6 +57,7 @@ typedef enum {
     OP_EXIT_FLUSH_RECORD = 0,     /* --bk2-record's movie */
     OP_EXIT_FLUSH_REPLAY = 1,     /* --bug-report-replay's verdict line and exit status */
     OP_EXIT_FLUSH_BUGREPORT = 2,  /* the bug-report bundle of a fatal exit */
+    OP_EXIT_FLUSH_COVER = 3,      /* OPENPETE_GUEST_COVER's entry table */
     OP_EXIT_FLUSH_SLOTS
 } op_exit_flush_slot_t;
 

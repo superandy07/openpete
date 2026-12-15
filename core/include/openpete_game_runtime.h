@@ -92,6 +92,7 @@ typedef struct openpete_game_runtime {
     void     (*state_extra_save)(void* dst);
     void     (*state_extra_load)(const void* src, uint32_t size);
     int      (*is_gameplay_live)(CPUState* cpu);
+    int      (*is_level_resident)(CPUState* cpu);   /* NULL: never resident */
 
     /* CLI resolvers and skip targets (game_extras.h). */
     void (*set_skip_to_level)(int level_id);

@@ -28,6 +28,7 @@ set(OPENPETE_GAME_COMMON_SOURCES
     psyq/psyq_sfx_slots.c
     psyq/psyq_thunk_state.c
     write_census.c
+    guest_cover.c
     dispatch_census.c
     dispatch_preamble.c
     freecam_game.c

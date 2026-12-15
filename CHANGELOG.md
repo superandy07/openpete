@@ -26,6 +26,8 @@ openpete.com; the changelog page of the shipped docs makes it relative.
 
 ## Unreleased
 
+## v0.5.0 - 2026-12-15 (Current)
+
 ### General
 
 - Improved GPU performance by about 50%, and up to 75% with extended LOD
@@ -94,6 +96,7 @@ openpete.com; the changelog page of the shipped docs makes it relative.
 - Fixed settings, memory cards and mods not loading when the path contains non-English characters
 - Fixed controller input being read up to 15 ms late
 - Fixed graphics card selection on systems with both an AMD iGPU and NVIDIA dGPU
+- Fixed command-line output (such as `--help`) going missing when redirected to a file in Command Prompt
 
 ### Mods
 
@@ -114,7 +117,7 @@ openpete.com; the changelog page of the shipped docs makes it relative.
 - Raised mod memory from one 8 MiB arena to a 14 MiB pool plus a 480 MiB general pool (`OP_GALLOC_NO_DMA`)
 - Added [shader material composition](https://openpete.com/docs/modding/shaders.html#compose-materials)
 
-## v0.4.3 - 2026-10-29 (Current)
+## v0.4.3 - 2026-10-29
 
 ### General
 

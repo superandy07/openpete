@@ -97,6 +97,7 @@
 
 #include "openpete_fiber.h"  /* openpete_feed_key_now: instrument line labels */
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 #include "glint.h"
 #include "feature_registry.h"
 #include "renderer/native_gte.h"
@@ -1838,23 +1839,26 @@ static void glint_census(CPUState* cpu, uint32_t start, uint32_t end,
     int unpaired = 0;
     for (int i = 0; i < s_cap_n; i++)
         if (s_item[i].p.code != GLINT_DRMODE && !s_item[i].paired) unpaired++;
-    fprintf(stderr, "[glint-census vbl=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
+    char line[4096];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[glint-census vbl=%u] polybuf [%08X,%08X) %u bytes prims=%d codes:",
             key, start, end, end - start, s_cap_n);
     uint32_t seen[256];
     memset(seen, 0, sizeof seen);
     for (int i = 0; i < s_cap_n; i++) seen[s_item[i].p.code]++;
-    for (int c = 0; c < 256; c++) if (seen[c]) fprintf(stderr, " %02X:%u", c, seen[c]);
+    for (int c = 0; c < 256; c++) if (seen[c]) op_appendf(line, sizeof line, &ln, " %02X:%u", c, seen[c]);
     int stars_ok = 0, rim_max = 0;
     glint_stars_ok(&stars_ok, &rim_max);
     double pmean, pworst; int pn;
     glint_pivot_residual(&pmean, &pworst, &pn);
-    fprintf(stderr, " stars=%d centre_ok=%d rim_max=%d crosses=%d pred_near=%d pred_far=%d"
+    op_appendf(line, sizeof line, &ln, " stars=%d centre_ok=%d rim_max=%d crosses=%d pred_near=%d pred_far=%d"
                     " wide_admit=%d wide_cull=%d range_admit=%d range_cull=%d hq_far=%d exempt_hid=%d fed_star_tris=%u fed_cross_tris=%u unpaired=%d"
                     " pivot:n=%d mean=%.2f worst=%.2f total order=%lu nearest=%lu depth1=%lu\n",
             s_stars, stars_ok, rim_max, s_crosses, s_pred_near, s_pred_far,
             s_wide_admit, s_wide_cull, s_range_admit, s_range_cull, s_hq_far, s_exempt_hid,
             s_fed_star_tris - star_before, s_fed_cross_tris - cross_before, unpaired,
             pn, pmean, pworst, s_glint_order, s_glint_nearest, s_glint_depth1);
+    fprintf(stderr, "%s", line);
     /* Each star's centre corner and each cross's first endpoint, with the scene
      * depth the pairing gave it: the two quantities the feed places them by. */
     int line_i = 0;

@@ -69,7 +69,7 @@ own options menu takes effect as usual.
 
 `--stick-response MODE`<!-- id: flag:--stick-response --> sets how far the
 game thinks the analog stick is pushed for a given position of your stick.
-`console`<!-- id: knob:stick_response --> reaches the full value at about
+`{{ default("knob:stick_response") }}`<!-- id: knob:stick_response --> reaches the full value at about
 three quarters of the stick's travel, so a light push moves Spyro further
 and the last quarter of the travel changes nothing. The game is verified
 against this response. `linear`<!-- id: knob:stick_response --> spreads the
@@ -83,7 +83,7 @@ under either response, and movie playback is not affected.
 
 ## Controller in the background
 
-`--pad-unfocused`<!-- id: flag:--pad-unfocused --> keeps reading every
+{{ flag("flag:--pad-unfocused") }}<!-- id: flag:--pad-unfocused --> keeps reading every
 controller while another window has focus, so the pad plays the game behind
 a split timer, a stream window or a chat. Rumble follows the same setting.
 The default, `{{ default("knob:pad_unfocused") }}`<!-- id: knob:pad_unfocused -->,

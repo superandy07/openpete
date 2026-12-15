@@ -111,6 +111,10 @@ int game_is_gameplay_live(CPUState* cpu) {
     return s_rt->is_gameplay_live ? s_rt->is_gameplay_live(cpu) : 0;
 }
 
+int game_is_level_resident(CPUState* cpu) {
+    return s_rt->is_level_resident ? s_rt->is_level_resident(cpu) : 0;
+}
+
 void game_set_skip_to_level(int level_id) {
     if (s_rt->set_skip_to_level) s_rt->set_skip_to_level(level_id);
 }

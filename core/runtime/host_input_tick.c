@@ -18,10 +18,12 @@
 #include "openpete_menu.h"
 #include "openpete_mods.h"
 #include "openpete_pace_log.h"
+#include "openpete_pad_inject.h"
 #include "bk2_feed.h"
 #include "bk2_movie.h"
 #include "bk2_record.h"
 #include "run_internal.h"
+#include "soak_menu_exit.h"
 
 #include "PsyX/PsyX_public.h"
 
@@ -490,10 +492,13 @@ bool host_input_arbitrate(const host_session_t* S, host_iter_t* it) OP_REQUIRES(
 void host_input_spec_stamp(void) OP_REQUIRES(sim)
 {
     const bk2_movie_t* m = s_input_latch.movie;
-    if (!m) return;
-    const int row = bk2_feed_row();
-    if (bk2_frame_in_range(true, row, m->frame_count))
-        (void)bk2_stamp_row(m, row);
+    int fresh = 0;
+    if (m) {
+        const int row = bk2_feed_row();
+        if (bk2_frame_in_range(true, row, m->frame_count))
+            fresh = bk2_stamp_row(m, row);
+    }
+    (void)openpete_pad_inject_stamp(fresh);
 }
 
 /* Documented at the declaration in host_input_tick.h. */
@@ -573,7 +578,14 @@ static void input_pump_and_latch(bool split, host_iter_t* it) OP_REQUIRES(sim)
          * bk2/menu/devui stamped. The two paths must produce identical
          * gameplay for any input the host is not driving. */
         pad_restamp_if_due(0);
+        /* No writer restamps an unclaimed channel on this path: live decode
+         * runs only while it is inactive. A scripted press that activated it
+         * is undone once PsyCross has written the pad buffer, so the next
+         * latch decodes live again and the press does not stick. */
+        const host_input_ovr_t pre_inject = host_input_ovr_save();
+        const int injected = openpete_pad_inject_stamp(1);
         PsyX_UpdateInput();
+        if (injected) host_input_ovr_restore(&pre_inject);
         return;
     }
     /* Under the thread split main owns the pump, the SDL-state
@@ -596,8 +608,14 @@ static void input_pump_and_latch(bool split, host_iter_t* it) OP_REQUIRES(sim)
     it->vbl.latch_seq  = it->ovr_claimed ? OP_PACE_LATCH_CLAIMED
                                          : openpete_host_input_latched_seq();
     it->vbl.latch_bits = openpete_host_input_latched_bits();
+    /* Scripted presses merge over whichever writer stamped the channel
+     * above; the parity check then skips the iteration, as the pad buffer
+     * no longer equals the latched sample by design. The soak harness's
+     * menu exit requests its presses first; they start at the next latch. */
+    soak_menu_exit_latch();
+    const int injected = openpete_pad_inject_stamp(1);
     PsyX_Pad_InternalPadUpdates();
-    openpete_host_input_parity_check(it->ovr_claimed);
+    openpete_host_input_parity_check(it->ovr_claimed || injected);
 }
 
 /** @brief Stage pad slots 1-3 of this tick's input record: the latched devices, the movie's second player, and the synthetic stream.

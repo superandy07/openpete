@@ -84,8 +84,9 @@ play ([Dev overlay](../playing/dev-overlay.md#area-warp)).
 `--skip-to-cutscene C`<!-- id: flag:--skip-to-cutscene --> plays cutscene
 C, named by the game's loading caption. Each starts from the level whose
 event plays it in the game, and a cutscene that the game follows with
-another plays on as in the game. With no value, or an unknown name, it
-prints the list.
+another plays on as in the game. On a level that opens with a speech,
+openpete presses Cross until the speech closes, then starts the cutscene.
+With no value, or an unknown name, it prints the list.
 
 | Name | Starts from |
 | --- | --- |
@@ -100,7 +101,7 @@ prints the list.
 
 ## Cheats
 
-Spyro 3 has no cheats in OpenPete: `--cheats`<!-- id: flag:--cheats -->
+Spyro 3 has no cheats in OpenPete: {{ flag("flag:--cheats") }}<!-- id: flag:--cheats -->
 with any value stops the launch with exit status 3.
 
 ## Mods
@@ -122,8 +123,8 @@ every difference.
 - The default window is 640x432<!-- id: knob:window -->, twice the game's
   drawn area.
 - Every level load waits 66 [VBLs](../help/glossary.md#vbl) by default
-  (`--load-delay`<!-- id: flag:--load-delay --> default
-  `66`<!-- id: knob:load_delay -->). During a load the game checksums its
+  ({{ flag("flag:--load-delay") }}<!-- id: flag:--load-delay --> default
+  `{{ default("knob:load_delay", "spyro-3") }}`<!-- id: knob:load_delay -->). During a load the game checksums its
   own code, a step it advances only while a disc read is pending; with
   reads that complete at once the step never finishes and the game stays
   on the loading screen. 66 is the lowest value at which loads were

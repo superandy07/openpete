@@ -33,6 +33,7 @@
 #include "features/level_skip.h"
 #include "features/crash_demo_woah.h"
 #include "freecam_game.h"
+#include "guest_cover.h"
 #include "write_census.h"
 #include "dispatch_preamble.h"
 #include "openpete_fillpick.h"
@@ -60,6 +61,7 @@ static void spyro1_on_boot(CPUState* cpu) {
     /* The write census installs over the store hooks before any guest
      * instruction runs; inert without OPENPETE_WRITE_CENSUS. */
     write_census_install(cpu);
+    guest_cover_install();
     /* The mods dispatcher qualifies overlay-window overrides by the
      * resident overlay; no feature entry of this game carries an overlay
      * id, so the registry's own use of the probe changes nothing. */

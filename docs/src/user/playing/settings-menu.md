@@ -17,8 +17,8 @@ can be changed in [Key bindings](../customizing/key-bindings.md).
 
 | | Keyboard | Gamepad | Mouse |
 | --- | --- | --- | --- |
-| Previous / next row | ++up++ <!-- id: key:host.menu_up home --> / ++down++ <!-- id: key:host.menu_down --> | D-pad, left stick | Point at the row |
-| Change the value | ++left++ <!-- id: key:host.menu_left --> / {{ key("key:host.menu_right") }} <!-- id: key:host.menu_right --> | D-pad, left stick; Cross also steps forward | Left click steps forward, right click back, wheel either way |
+| Previous / next row | {{ key("key:host.menu_up") }} <!-- id: key:host.menu_up home --> / {{ key("key:host.menu_down") }} <!-- id: key:host.menu_down --> | D-pad, left stick | Point at the row |
+| Change the value | {{ key("key:host.menu_left") }} <!-- id: key:host.menu_left --> / {{ key("key:host.menu_right") }} <!-- id: key:host.menu_right --> | D-pad, left stick; Cross also steps forward | Left click steps forward, right click back, wheel either way |
 | Activate **ADVANCED** or **EXIT GAME** | {{ key("key:host.menu_select") }} <!-- id: key:host.menu_select home --> | Cross | Left click |
 | Close | the menu key, ++esc++ | Start or Circle, on release <!-- id: key:host.menu_close home --> | The close mark in the corner |
 
@@ -44,8 +44,8 @@ The line above **EXIT GAME** names what the selected row changes.
 | **TEXTURES** | **CORRECT**, **AFFINE** | {{ config_key("knob:texture_mapping") }} <!-- id: knob:texture_mapping --> | [PlayStation look](../graphics/retro-look.md#texture-warp) |
 | **DITHER** | **OFF**, **15-BIT** | {{ config_key("knob:dither") }} <!-- id: knob:dither --> | [PlayStation look](../graphics/retro-look.md#dither) |
 | **LOD** | **ORIGINAL**, **EXTENDED** | {{ config_key("knob:lod") }} <!-- id: knob:lod --> | [Quality](../graphics/quality.md#level-of-detail) |
-| **FOG** | **AUTO**, **ORIGINAL**, **PER-PIXEL**, **OFF** | `fog` <!-- id: knob:fog --> | [Quality](../graphics/quality.md#fog) |
-| **FREECAM** | **OFF**, **ON** | `freecam` <!-- id: knob:freecam --> | [Practice tools](practice-tools.md#free-camera) |
+| **FOG** | **AUTO**, **ORIGINAL**, **PER-PIXEL**, **OFF** | {{ config_key("knob:fog") }} <!-- id: knob:fog --> | [Quality](../graphics/quality.md#fog) |
+| **FREECAM** | **OFF**, **ON** | {{ config_key("knob:freecam") }} <!-- id: knob:freecam --> | [Practice tools](practice-tools.md#free-camera) |
 | **ADVANCED** | | | [below](#advanced) |
 | **EXIT GAME** | | | [below](#exit-game) |
 

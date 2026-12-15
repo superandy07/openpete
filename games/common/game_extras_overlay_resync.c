@@ -12,6 +12,7 @@
 #include "feature_registry.h"
 #include "spyro_overlay_table.h"
 #include "psyq/psyq_game_hooks.h"
+#include "guest_cover.h"
 #include "write_census.h"
 
 /** @brief Install the resident-overlay resync and probe and the write census before any guest instruction runs.
@@ -27,6 +28,7 @@ void game_overlay_resync_on_boot(CPUState* cpu) {
     /* The write census installs over the store hooks before any guest
      * instruction runs; inert without OPENPETE_WRITE_CENSUS. */
     write_census_install(cpu);
+    guest_cover_install();
 }
 
 /** @brief Re-point the active-overlay dispatcher after a savestate restore at the overlay whose id word heads the restored overlay region.

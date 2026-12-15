@@ -164,6 +164,15 @@ void     game_state_extra_load(const void* src, uint32_t size);
  * @return 1 when gameplay is live, else 0. */
 int game_is_gameplay_live(CPUState* cpu);
 
+/** @brief Whether the game's loader reports a level overlay resident (its load stage word at the resident value).
+ *
+ * Holds from the end of the level's load through its pause and menu screens
+ * until the next load starts; game_is_gameplay_live is a subset of it.
+ * A game without the hook reports 0.
+ * @param cpu Guest CPU state.
+ * @return 1 when the load stage reads resident, else 0. */
+int game_is_level_resident(CPUState* cpu);
+
 /* --- Position probe (for the BK2 determinism harness) --- */
 /** @brief Read the player's world position for the --position-log probe.
  *

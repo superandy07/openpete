@@ -68,13 +68,30 @@ int openpete_mod_glsl_stage_from_path(const char* path);
 
 /** @brief Read a whole file into a NUL-terminated malloc'd buffer.
  *
- * The caller frees the buffer.
+ * The caller frees the buffer. The hook set by
+ * openpete_mod_glsl_read_hook_set answers first; the file is opened only
+ * when it returns NULL.
  * @param path the file path.
  * @param len_out receives the byte count read, excluding the NUL; may be
  *        NULL.
  * @return the buffer, or NULL when the file does not open, is larger than
  *         OPENPETE_MOD_GLSL_SRC_MAX, or the allocation fails. */
 char* openpete_mod_glsl_read_file(const char* path, size_t* len_out);
+
+/** @brief A source of file contents openpete_mod_glsl_read_file asks before opening the file (openpete_mod_glsl_read_hook_set).
+ *
+ * @param path The path as the caller passed it.
+ * @param len_out Receives the byte count, excluding the NUL; may be NULL.
+ * @return A NUL-terminated malloc'd buffer holding the file's bytes, owned
+ *         by the caller from here, or NULL to read the file. */
+typedef char* (*openpete_mod_glsl_read_hook_fn)(const char* path, size_t* len_out);
+
+/** @brief Set the process-wide source openpete_mod_glsl_read_file asks first, or NULL to read every file.
+ *
+ * A buffer the hook returns is the read's result; NULL reads the file as
+ * without a hook. Any thread.
+ * @param fn The hook, or NULL. */
+void openpete_mod_glsl_read_hook_set(openpete_mod_glsl_read_hook_fn fn);
 
 /** @brief Fill an include context for one shader.
  *

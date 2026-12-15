@@ -591,8 +591,14 @@ const game_layout_t spyro3_game_layout = {
         /* Class 3 (m_Class at +0x36): the effect moby beside every sub-area
          * door, drawn by func_80031124 from the func_80030478 records. Its
          * key sorts it in front of the door's plate, which lies in front of
-         * it in true depth. */
-        .key_order = { 3u, S3_GAME_MODEL_STATES },
+         * it in true depth. Class 265 (0x109): the text glyphs of the
+         * homeworld portal names and the gem-gate counts, one moby per
+         * character, spawned with m_DepthOffset 2 by the portal and gate
+         * update functions (func_level_10_80080E80, func_level_50_800851B0);
+         * the bias keys a gate's count in front of the door it stands
+         * behind in true depth. */
+        .key_order   = { { 3u, S3_GAME_MODEL_STATES }, { 0x109u, S3_GAME_MODEL_STATES } },
+        .key_order_n = 2,
         /* Seashell Shore's barrel-lifting Rhynoc (0x101) and its barrel, a
          * moby of its own (0x166): the barrel's m_DepthOffset keys it about
          * 500 world in front of its true depth, in front of the Rhynoc's

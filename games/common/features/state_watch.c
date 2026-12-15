@@ -3,6 +3,7 @@
 
 #include "state_watch.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 
 #include "openpete_fiber.h"          /* openpete_speculative, openpete_feed_key_now */
 #include "psx_runtime_internal.h"    /* CPUState + its read callbacks */
@@ -87,7 +88,10 @@ void state_watch_on_tick(CPUState* cpu, uint32_t frame_counter) {
     if (!changed) return;
     memcpy(s_prev, cur, sizeof(int32_t) * (size_t)s_count);
     s_have_prev = 1;
-    fprintf(stderr, "[state] vbl=%u frame=%u", openpete_feed_key_now(), (unsigned)frame_counter);
-    for (int i = 0; i < s_count; i++) fprintf(stderr, " %s=%d", s_watch[i].name, (int)cur[i]);
-    fputc('\n', stderr);
+    char line[64 + WATCH_MAX * (WATCH_NAME + 16)];
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[state] vbl=%u frame=%u", openpete_feed_key_now(), (unsigned)frame_counter);
+    for (int i = 0; i < s_count; i++) op_appendf(line, sizeof line, &ln, " %s=%d", s_watch[i].name, (int)cur[i]);
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }

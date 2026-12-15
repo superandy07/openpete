@@ -1,5 +1,6 @@
 #include "openpete_thread_roles.h"
 #include "openpete_env_rows.h"
+#include "openpete_str.h"      /* op_appendf: census lines built whole */
 // games/spyro-3/renderer/terrain_probe.c - the calibrated terrain probe.
 //
 // Hooks the world draw, runs it once, brackets the primitives it emitted
@@ -355,10 +356,16 @@ static void probe_report(void) {
         S.polys_full, 100.0 * (double)S.polys_full / (double)S.polys, S.miss_le4, S.miss_le16, S.miss_le64, S.miss_far, S.sat_verts);
     fprintf(stderr, "[terrain-probe] unmatched inside the 512x240 frame=%lu of %lu; sampled %lu unmatched: same-sector midpoint %lu, cross-sector midpoint %lu, on a same-sector segment %lu, on a cross-sector segment %lu; by nearest view-Z: <0x100 %lu, <0x600 %lu, farther %lu\n",
         S.miss_onscreen, S.verts - S.matched, S.mid_sampled, S.mid_hit, S.mid_cross, S.seg_same, S.seg_cross, S.miss_z_near, S.miss_z_mid, S.miss_z_far);
-    fprintf(stderr, "[terrain-probe] codes:");
-    for (int c = 0; c < 64; c++) if (S.code_hist[c])
-        fprintf(stderr, " %02X:%lu(%.1f%%)", c, S.code_hist[c], S.code_verts[c] ? 100.0 * (double)S.code_matched[c] / (double)S.code_verts[c] : 0.0);
-    fprintf(stderr, "\n[terrain-probe] reverse: decoded HP verts with an emitted vertex within tol %lu of %lu (%.1f%%), LP %lu of %lu (%.1f%%)\n",
+    {
+        char line[32 + 64 * 40];   /* header, then at most 64 prim codes */
+        size_t ln = 0;
+        op_appendf(line, sizeof line, &ln, "[terrain-probe] codes:");
+        for (int c = 0; c < 64; c++) if (S.code_hist[c])
+            op_appendf(line, sizeof line, &ln, " %02X:%lu(%.1f%%)", c, S.code_hist[c], S.code_verts[c] ? 100.0 * (double)S.code_matched[c] / (double)S.code_verts[c] : 0.0);
+        op_appendf(line, sizeof line, &ln, "\n");
+        fprintf(stderr, "%s", line);
+    }
+    fprintf(stderr, "[terrain-probe] reverse: decoded HP verts with an emitted vertex within tol %lu of %lu (%.1f%%), LP %lu of %lu (%.1f%%)\n",
         S.rev_hp_hit, S.rev_hp_v, S.rev_hp_v ? 100.0 * (double)S.rev_hp_hit / (double)S.rev_hp_v : 0.0,
         S.rev_lp_hit, S.rev_lp_v, S.rev_lp_v ? 100.0 * (double)S.rev_lp_hit / (double)S.rev_lp_v : 0.0);
     if (S.flat_sectors == 0)
@@ -377,17 +384,20 @@ static void probe_report(void) {
             S.m_flat_plain, S.m_flat_rule, S.m_flat_rule_only,
             S.fl_rev_hit, S.fl_dec_hp + S.fl_dec_lp, 100.0 * (double)S.fl_rev_hit / (double)(S.fl_dec_hp + S.fl_dec_lp),
             S.fl_rev_rule_hit, S.fl_rev_rule_v, S.fl_rev_rule_v ? 100.0 * (double)S.fl_rev_rule_hit / (double)S.fl_rev_rule_v : 0.0);
-    fprintf(stderr, "[terrain-probe] worst sectors by unmatched-nearest (sector count %u), with their reverse HP/LP coverage:", S.sec_miss_count);
+    char line[160 + 8 * 64];   /* header, then at most 8 sectors */
+    size_t ln = 0;
+    op_appendf(line, sizeof line, &ln, "[terrain-probe] worst sectors by unmatched-nearest (sector count %u), with their reverse HP/LP coverage:", S.sec_miss_count);
     for (int n = 0; n < 8; n++) {
         unsigned long best = 0; int bi = -1;
         for (uint32_t i = 0; i < S.sec_miss_count && i < VIS_MAX; i++) if (S.sec_miss[i] > best) { best = S.sec_miss[i]; bi = (int)i; }
         if (bi < 0) break;
-        fprintf(stderr, " %d:%lu(hp %.0f%%, lp %.0f%%)", bi, best,
+        op_appendf(line, sizeof line, &ln, " %d:%lu(hp %.0f%%, lp %.0f%%)", bi, best,
                 S.sec_hp_v[bi] ? 100.0 * (double)S.sec_hp_hit[bi] / (double)S.sec_hp_v[bi] : 0.0,
                 S.sec_lp_v[bi] ? 100.0 * (double)S.sec_lp_hit[bi] / (double)S.sec_lp_v[bi] : 0.0);
         S.sec_miss[bi] = 0;
     }
-    fprintf(stderr, "\n");
+    op_appendf(line, sizeof line, &ln, "\n");
+    fprintf(stderr, "%s", line);
 }
 
 /* ---- the world-draw hook ------------------------------------------------ */

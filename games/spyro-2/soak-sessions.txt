@@ -1,0 +1,7 @@
+# Soak oracle sessions of Spyro 2, checked by tests/harness/soak_oracle.sh
+# check --game spyro-2 --all and blessed by bless --all. One row per
+# session: level (a name of the --skip-to-level table), seed, span in VBLs.
+# A session's directory is generated, never committed.
+colossus 0 2500
+crushs_dungeon 0 2500
+ocean_speedway 0 2500
