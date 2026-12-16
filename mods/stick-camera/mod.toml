@@ -1,0 +1,62 @@
+# stick-camera - orbit the follow camera with the right analog stick.
+#
+# Spyro 1 works its camera angle out each frame from where the camera
+# stands relative to Spyro, so the mod only moves the camera: before the
+# game's CameraUpdate runs, it swings the camera (and the point it is
+# heading for) around Spyro by the stick's deflection. The game's own
+# follow logic, collision and movement mapping then carry on from that
+# spot, so "forward" on the left stick stays the way the camera faces.
+[mod]
+id       = "stick-camera"
+name     = "Right-Stick Camera"
+version  = "0.1.0"
+game     = "spyro-1"
+api      = 13          # pad_read and player_pose
+state    = "none"      # no host state: each tick is a function of the pad and guest RAM
+runahead = "pure"      # writes guest RAM only, from the logged pad record
+
+[[config]]
+key = "camera.speed"
+type = "float"
+default = 1.0
+min = 0.2
+max = 3.0
+label = "Turn speed"
+group = "Camera"
+help = "How fast the camera swings around Spyro at full stick"
+
+[[config]]
+key = "camera.pitch_speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 3.0
+label = "Up/down speed"
+group = "Camera"
+help = "How fast the camera moves up and down at full stick; 0 turns up/down off"
+
+[[config]]
+key = "camera.invert_x"
+type = "bool"
+default = false
+label = "Invert left/right"
+group = "Camera"
+help = "Pushing the stick right swings the camera the other way"
+
+[[config]]
+key = "camera.invert_y"
+type = "bool"
+default = false
+label = "Invert up/down"
+group = "Camera"
+help = "Pushing the stick up lowers the camera instead of raising it"
+
+[[config]]
+key = "camera.deadzone"
+type = "float"
+default = 0.18
+min = 0.0
+max = 0.5
+label = "Dead zone"
+group = "Camera"
+help = "Stick movement ignored around the centre, as a fraction of full travel"
