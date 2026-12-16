@@ -8,11 +8,11 @@
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.4.0"
+version  = "0.5.0"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
-runahead = "pure"      # writes guest RAM only, from the logged pad record
+runahead = "pure"      # writes guest RAM only, from the logged pad record; the debug log skips re-run frames
 
 [[config]]
 key = "camera.speed"
@@ -77,3 +77,19 @@ max = 0.5
 label = "Dead zone"
 group = "Camera"
 help = "Stick movement ignored around the centre, as a fraction of full travel"
+
+[[config]]
+key = "debug.panel"
+type = "bool"
+default = false
+label = "Debug panel"
+group = "Debug"
+help = "Show the stick, the camera's turn and height, and eight seconds of plots on screen"
+
+[[config]]
+key = "debug.log"
+type = "bool"
+default = false
+label = "Debug log"
+group = "Debug"
+help = "Write one line per frame to camera-log.csv in the mod's data folder"

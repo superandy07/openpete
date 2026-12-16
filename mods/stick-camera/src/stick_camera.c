@@ -34,8 +34,14 @@
  */
 
 #include <math.h>
+#include <stddef.h>
+#include <stdio.h>
 #include <openpete_mod_api.h>
+#include <openpete_mod_ui.h>
+#include <openpete_imgui.h>
 #include <openpete_sdk_symbols.h>
+
+OPENPETE_MOD_IMGUI()
 
 #if !OPENPETE_GAME_SPYRO1
 #error "stick-camera: written for Spyro 1's camera only"
@@ -49,7 +55,13 @@
 #define SPYRO_CTRL_FLAGS  (OP_GADDR_g_Spyro + 0x1F4u)        /* Spyro.m_ControlFlags */
 #define SPYRO_TRUE_SPEED  (OP_GADDR_g_Spyro + 0xC8u + 0x60u) /* m_Physics.m_TrueSpeed */
 #define CTRL_SKIP_CAMERA_CENTER 0x1000u
+#define CAM_TARGET_AZ     (OP_GADDR_g_Camera + 0x60u)        /* m_LastSimulation.m_Coords.azimuth */
 #define CAM_TARGET_ELEV   (OP_GADDR_g_Camera + 0x64u)        /* m_LastSimulation.m_Coords.elevation */
+#define CAM_STATE         (OP_GADDR_g_Camera + 0x58u)        /* m_State */
+#define CAM_AZ            (OP_GADDR_g_Camera + 0x78u)        /* m_Sphere.m_Coords.azimuth */
+#define CAM_ELEV          (OP_GADDR_g_Camera + 0x7Cu)        /* m_Sphere.m_Coords.elevation */
+#define CAM_TURN_VEL      (OP_GADDR_g_Camera + 0xA8u)        /* turn velocity the L2/R2 speed eases */
+#define CAM_FOCUS_ROT     (OP_GADDR_g_Camera + 0xD4u)        /* m_FocusRotation */
 #define CAM_OFF_CENTRE    (OP_GADDR_g_Camera + 0xC8u)        /* m_SpyroOffCenterFrames */
 #define CAM_PRESET_PTR    (OP_GADDR_g_Camera + 0xD8u)        /* m_SphericalPreset */
 #define CAM_LOOK_YAW      (OP_GADDR_g_Camera + 0xDCu)        /* look-mode yaw offset */
@@ -83,6 +95,154 @@ static uint32_t g_state_va;
 static int32_t st_get(uint32_t f) { return op_read_s32(g_api, g_state_va + f); }
 static void st_set(uint32_t f, int32_t v) { op_write_s32(g_api, g_state_va + f, v); }
 
+/* ── debug: an always-on panel and a per-frame CSV ─────────────────────
+ * A tick hook fills one sample per game frame; the panel (compose
+ * thread) reads the newest samples. It is display-only, so a torn read
+ * of one sample in the instant it is written costs nothing. */
+typedef struct {
+    uint32_t vbl;            /* pad record's VBL, the log's key */
+    int raw_x, raw_y;        /* right stick bytes */
+    float sx, sy;            /* after dead zone and inversion */
+    int engaged, still, deflected;
+    int true_speed;
+    uint32_t held;           /* g_Pad.m_Held */
+    uint32_t cam_state;
+    int look;                /* look camera's preset active */
+    int off_centre, skip_centre;
+    int turn_game;           /* L2/R2 speed the game set this frame */
+    int turn_mod;            /* what the mod wrote over it, or 0 */
+    int turn_vel;            /* camera turn velocity after the update */
+    int cam_az, focus_rot;   /* camera azimuth and Spyro's facing */
+    int target_az, target_elev, cam_elev;
+    int offset, applied, height_vel;
+    int look_yaw, look_pitch;
+} cam_sample;
+
+#define RING 240
+static cam_sample g_ring[RING];
+static volatile int g_ring_head;   /* index of the newest sample */
+static volatile int g_ring_fill;
+static volatile int g_dbg_panel;   /* mirrors config debug.panel for the compose thread */
+static cam_sample g_cur;           /* the sample being built this frame */
+static FILE* g_log;
+static uint32_t g_log_last_vbl;
+static unsigned g_log_lines;
+
+/** @brief Wrap an azimuth difference into -2048..2047 (4096 per turn). */
+static int wrap12(int a) { a &= 0xFFF; return a >= 0x800 ? a - 0x1000 : a; }
+
+/** @brief Append the finished sample to the CSV, once per pad record. */
+static void log_sample(const cam_sample* c) {
+    if (!g_api->config_bool(g_self, "debug.log", 0)) {
+        if (g_log) { fclose(g_log); g_log = NULL; }
+        return;
+    }
+    if (!g_log) {
+        const char* dir = g_api->data_dir(g_self);
+        if (!dir) return;
+        char path[1024];
+        snprintf(path, sizeof path, "%s/camera-log.csv", dir);
+        g_log = fopen(path, "w");
+        if (!g_log) return;
+        g_api->log(g_self, OP_MOD_LOG_INFO, "stick-camera: logging to %s", path);
+        fprintf(g_log, "vbl,raw_x,raw_y,sx,sy,engaged,still,true_speed,held,cam_state,look,"
+                       "off_centre,skip_centre,turn_game,turn_mod,turn_vel,cam_az,focus_rot,"
+                       "az_rel,target_az,target_elev,cam_elev,offset,applied,height_vel,"
+                       "look_yaw,look_pitch\n");
+        g_log_last_vbl = 0;
+    }
+    if (c->vbl == g_log_last_vbl) return;   /* a runahead re-run of the same frame */
+    g_log_last_vbl = c->vbl;
+    fprintf(g_log, "%u,%d,%d,%.3f,%.3f,%d,%d,%d,0x%04X,0x%08X,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
+            c->vbl, c->raw_x, c->raw_y, c->sx, c->sy, c->engaged, c->still, c->true_speed,
+            c->held & 0xFFFFu, c->cam_state, c->look, c->off_centre, c->skip_centre,
+            c->turn_game, c->turn_mod, c->turn_vel, c->cam_az, c->focus_rot,
+            wrap12(c->cam_az - c->focus_rot), c->target_az, c->target_elev, c->cam_elev,
+            c->offset, c->applied, c->height_vel, c->look_yaw, c->look_pitch);
+    if ((++g_log_lines % 30u) == 0u) fflush(g_log);
+}
+
+/** @brief Finish this frame's sample with the camera as the game left it, store it and log it. */
+static void finish_sample(void) {
+    cam_sample* c = &g_cur;
+    c->held = op_read_u32(g_api, OP_GADDR_g_Pad + 0x8u);
+    c->cam_state = op_read_u32(g_api, CAM_STATE);
+    c->look = op_read_u32(g_api, CAM_PRESET_PTR) == LOOK_PRESET;
+    c->off_centre = op_read_s32(g_api, CAM_OFF_CENTRE);
+    c->skip_centre = (op_read_u32(g_api, SPYRO_CTRL_FLAGS) & CTRL_SKIP_CAMERA_CENTER) != 0;
+    c->turn_vel = op_read_s32(g_api, CAM_TURN_VEL);
+    c->cam_az = op_read_s32(g_api, CAM_AZ);
+    c->focus_rot = op_read_s32(g_api, CAM_FOCUS_ROT);
+    c->target_az = op_read_s32(g_api, CAM_TARGET_AZ);
+    c->target_elev = op_read_s32(g_api, CAM_TARGET_ELEV);
+    c->cam_elev = op_read_s32(g_api, CAM_ELEV);
+    c->true_speed = op_read_s32(g_api, SPYRO_TRUE_SPEED);
+    if (g_state_va) {
+        c->offset = st_get(ST_OFFSET);
+        c->applied = st_get(ST_APPLIED);
+        c->height_vel = st_get(ST_VEL);
+        c->engaged = st_get(ST_ENGAGED);
+    }
+    c->look_yaw = op_read_s32(g_api, CAM_LOOK_YAW);
+    c->look_pitch = op_read_s32(g_api, CAM_LOOK_PITCH);
+
+    const int next = (g_ring_head + 1) % RING;
+    g_ring[next] = *c;
+    g_ring_head = next;
+    if (g_ring_fill < RING) g_ring_fill = g_ring_fill + 1;
+    g_dbg_panel = g_api->config_bool(g_self, "debug.panel", 0);
+    log_sample(c);
+}
+
+/** @brief Plot one field of the last RING samples, oldest first. */
+static void plot(const char* label, size_t field_off, int is_float, float lo, float hi) {
+    static float v[RING];
+    const int fill = g_ring_fill, head = g_ring_head;
+    for (int i = 0; i < fill; i++) {
+        const cam_sample* c = &g_ring[(head - fill + 1 + i + RING) % RING];
+        const char* p = (const char*)c + field_off;
+        v[i] = is_float ? *(const float*)p : (float)*(const int*)p;
+    }
+    ImGui_PlotLinesEx(label, v, fill, 0, NULL, lo, hi, (ImVec2){ 360.0f, 48.0f }, sizeof(float));
+}
+
+/** @brief The debug panel: the newest sample as numbers, and the last eight seconds as plots. */
+static void ui_draw(const openpete_mod_ui_t* ui) {
+    (void)ui;
+    if (!g_dbg_panel || g_ring_fill == 0) return;
+    const cam_sample c = g_ring[g_ring_head];
+    ImGui_SetNextWindowPos((ImVec2){ 16.0f, 120.0f }, ImGuiCond_FirstUseEver);
+    ImGui_SetNextWindowBgAlpha(0.75f);
+    if (ImGui_Begin("stick-camera debug", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui_SeparatorText("Stick");
+        ImGui_Text("raw  x %3d  y %3d    after dead zone  x %+.2f  y %+.2f", c.raw_x, c.raw_y, c.sx, c.sy);
+        ImGui_Text("hold %s    spyro %s (speed %d)", c.engaged ? "YES" : "no",
+                   c.still ? "still" : "moving", c.true_speed);
+        ImGui_Text("buttons 0x%04X   L2 %d R2 %d triangle %d", c.held & 0xFFFFu,
+                   (c.held & 1u) != 0, (c.held & 2u) != 0, (c.held & 0x10u) != 0);
+        ImGui_SeparatorText("Turn (left/right)");
+        ImGui_Text("game speed %+5d   mod speed %+5d   turn velocity %+6d", c.turn_game, c.turn_mod, c.turn_vel);
+        ImGui_Text("camera az %4d   spyro facing %4d   behind by %+5d", c.cam_az & 0xFFF,
+                   c.focus_rot & 0xFFF, wrap12(c.cam_az - c.focus_rot));
+        ImGui_Text("blocked: off-centre %d  skip-centre %d", c.off_centre, c.skip_centre);
+        ImGui_SeparatorText("Height (up/down)");
+        ImGui_Text("target elev %+5d   camera elev %+5d", c.target_elev, c.cam_elev);
+        ImGui_Text("offset %+5d   applied %+5d   velocity %+6d", c.offset, c.applied, c.height_vel);
+        ImGui_SeparatorText("Camera");
+        ImGui_Text("state 0x%08X   look camera %s   look yaw %+5d pitch %+5d",
+                   c.cam_state, c.look ? "YES" : "no", c.look_yaw, c.look_pitch);
+        ImGui_SeparatorText("Last 8 seconds");
+        plot("stick x", offsetof(cam_sample, sx), 1, -1.0f, 1.0f);
+        plot("turn velocity", offsetof(cam_sample, turn_vel), 0, -2048.0f, 2048.0f);
+        plot("stick y", offsetof(cam_sample, sy), 1, -1.0f, 1.0f);
+        plot("height offset", offsetof(cam_sample, offset), 0, -0x400, 0x400);
+        plot("camera elev", offsetof(cam_sample, cam_elev), 0, -0x200, 0x400);
+        plot("spyro speed", offsetof(cam_sample, true_speed), 0, 0.0f, 0x2000);
+    }
+    ImGui_End();
+}
+OPENPETE_MOD_UI_SECTION_FLAGS(ui_draw, OPENPETE_MOD_UI_ALWAYS)
+
 /** @brief Map a stick axis byte to -1..1 with a rescaled dead zone. */
 static double axis(uint8_t raw, double dead) {
     double v = ((double)raw - 128.0) / 127.0;
@@ -104,6 +264,11 @@ static int right_stick(double* sx, double* sy) {
     *sy = axis(pad.axes[3], dead);
     if (g_api->config_bool(g_self, "camera.invert_x", 0)) *sx = -*sx;
     if (g_api->config_bool(g_self, "camera.invert_y", 0)) *sy = -*sy;
+    g_cur.vbl = pad.vbl;
+    g_cur.raw_x = pad.axes[2];
+    g_cur.raw_y = pad.axes[3];
+    g_cur.sx = (float)*sx;
+    g_cur.sy = (float)*sy;
     return *sx != 0.0 || *sy != 0.0;
 }
 
@@ -211,6 +376,7 @@ static void on_apply_preset(CPUState* cpu) {
 /* Post-hook on the L2/R2 turn (func_80035F58). */
 static void on_shoulder_turn(CPUState* cpu) {
     g_api->base(cpu);
+    g_cur.turn_game = op_read_s32(g_api, TURN_SPEED);
 
     double sx, sy;
     right_stick(&sx, &sy);
@@ -225,13 +391,18 @@ static void on_shoulder_turn(CPUState* cpu) {
 
     const double speed = g_api->config_float(g_self, "camera.speed", 1.0);
     /* R2 sets the negative speed; stick right acts as R2. */
-    op_write_s32(g_api, TURN_SPEED, (int32_t)lrint(-sx * SHOULDER_SPEED * speed));
+    g_cur.turn_mod = (int)lrint(-sx * SHOULDER_SPEED * speed);
+    op_write_s32(g_api, TURN_SPEED, g_cur.turn_mod);
 }
 
 /* Pre-hook on the camera-state update (func_80035FB4): hold, height and look. */
 static void on_camera_states(CPUState* cpu) {
     double sx, sy;
+    const cam_sample blank = { 0 };
+    g_cur = blank;
     const int deflected = right_stick(&sx, &sy);
+    g_cur.deflected = deflected;
+    g_cur.still = spyro_still();
     update_engaged(cpu, deflected);
     update_height(cpu, sy);
 
@@ -248,6 +419,7 @@ static void on_camera_states(CPUState* cpu) {
                      (int32_t)lrint(-sy * LOOK_FULL * speed));
     }
     g_api->base(cpu);
+    finish_sample();
 }
 
 /**
