@@ -3,12 +3,14 @@
 # Left/right on the stick acts as an analog L2/R2: it sets the same turn
 # speed the shoulder buttons do, scaled by how far the stick is pushed,
 # under the game's own conditions. With triangle held, the stick looks
-# around through the game's look camera, as the left stick does. At rest
+# around through the game's look camera, as the left stick does. Up/down
+# raises or lowers the height the follow camera aims for, through the
+# game's own smoothing, and eases back while Spyro runs. At rest
 # the stick changes nothing, so the camera behaves exactly as normal.
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.2.0"
+version  = "0.3.0"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
@@ -23,6 +25,24 @@ max = 2.0
 label = "Turn speed"
 group = "Camera"
 help = "Full stick turns at this multiple of the L2/R2 speed"
+
+[[config]]
+key = "camera.pitch_speed"
+type = "float"
+default = 1.0
+min = 0.0
+max = 2.0
+label = "Up/down speed"
+group = "Camera"
+help = "How fast up/down on the stick tilts the follow camera; 0 turns it off"
+
+[[config]]
+key = "camera.recentre_height"
+type = "bool"
+default = true
+label = "Reset height while running"
+group = "Camera"
+help = "Ease the camera back to the game's own height while Spyro runs, as it swings back behind him"
 
 [[config]]
 key = "camera.look_speed"
@@ -48,7 +68,7 @@ type = "bool"
 default = false
 label = "Invert up/down"
 group = "Camera"
-help = "With triangle held: pushing the stick up looks down"
+help = "Pushing the stick up tilts the view down (and with triangle held, looks down)"
 
 [[config]]
 key = "camera.deadzone"
