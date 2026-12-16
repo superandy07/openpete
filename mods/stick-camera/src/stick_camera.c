@@ -1,35 +1,36 @@
 /* stick-camera - drive Spyro 1's own camera controls with the right stick.
  *
- * The mod adds no camera behaviour of its own. It feeds the right stick
- * into the two places the game already turns the camera from the pad:
+ * The mod adds no camera of its own. It feeds the right stick into the
+ * places the game already moves the camera from the pad:
  *
- *  - The L2/R2 turn. Each frame the game zeroes a turn-speed value
- *    (D_80075924) and, unless Spyro is off-centre or his state skips
- *    camera centring, sets it to a fixed speed while L2 or R2 is held.
- *    A post-hook on that function sets the same value from the stick's
- *    left/right deflection, so a light push turns slowly and a full push
- *    turns at the shoulder buttons' speed (or faster, by setting). It
- *    only does so when the game left the value at zero with no shoulder
- *    button held, under the game's own conditions.
+ *  - Left/right is an analog L2/R2. Each frame the game zeroes a turn
+ *    speed (D_80075924) and, unless Spyro is off-centre or his state
+ *    skips camera centring, sets it to a fixed speed while L2 or R2 is
+ *    held; the camera's turn velocity then eases toward it. A post-hook on
+ *    that function sets the same value from the stick's deflection.
  *
- *  - The camera's height. When the game picks its camera target from a
- *    preset (ApplySphericalPreset), a post-hook adds the player's height
- *    offset to the target's elevation, so the game's own smoothing and
- *    collision move the camera there. Stick up tilts the view up (the
- *    camera drops); the offset holds when the stick is released and
- *    eases back to the game's height while Spyro runs, the way the game
- *    swings the camera back behind him. The offset lives in the guest
- *    scratch arena, so savestates and rewind carry it.
+ *  - Up/down moves the height the follow camera aims for. When the game
+ *    sets its camera target from a preset (ApplySphericalPreset), a
+ *    post-hook adds the player's height offset to the target elevation,
+ *    and the game's own smoothing and collision move the camera there.
+ *    The offset moves with a velocity that eases exactly as the turn
+ *    velocity does: the game's own acceleration and damping, read from its
+ *    tables (D_8006C754 and D_8006C79C, entry 0, the follow camera's), so
+ *    both axes ramp up and settle alike.
  *
- *  - The triangle look. While triangle is held the game's look camera
- *    adds the left stick (or the d-pad) to its look angles each frame and
- *    clamps them. A pre-hook on the camera update adds the right stick the
- *    same way, before the game's clamp, so it can look around too.
+ *  - With triangle held, the stick looks around through the game's look
+ *    camera, added the way the game adds the left stick, before its clamp.
  *
- * With the stick at rest nothing is written, and the camera behaves
- * exactly as it does without the mod, including its auto-reset behind
- * Spyro when he runs. Every write is a function of the logged pad record
- * and guest RAM, so replay, rewind and runahead are unaffected.
+ * When the stick applies: it takes hold only while Spyro is standing
+ * still, and keeps hold for as long as it stays deflected, even once he
+ * walks. Released while he moves, the mod lets go and the camera resets
+ * the way it normally does: the game swings it back behind him, and the
+ * height eases back to the game's own. Released while he stands still,
+ * the camera stays where it was put. At rest the stick writes nothing.
+ *
+ * All state lives in the guest scratch arena, and every write is a
+ * function of the logged pad record and guest RAM, so savestates,
+ * replay, rewind and runahead carry the mod like the game itself.
  */
 
 #include <math.h>
@@ -44,42 +45,43 @@
 #define PAD_R2       0x0002u
 #define PAD_TRIANGLE 0x0010u
 
-#define PAD_HELD          (OP_GADDR_g_Pad + 0x8u)        /* Gamepad.m_Held */
-#define SPYRO_CTRL_FLAGS  (OP_GADDR_g_Spyro + 0x1F4u)    /* Spyro.m_ControlFlags */
-#define CTRL_SKIP_CAMERA_CENTER 0x1000u
-#define CAM_OFF_CENTRE    (OP_GADDR_g_Camera + 0xC8u)    /* m_SpyroOffCenterFrames */
-#define CAM_PRESET_PTR    (OP_GADDR_g_Camera + 0xD8u)    /* m_SphericalPreset */
-#define CAM_LOOK_YAW      (OP_GADDR_g_Camera + 0xDCu)    /* look-mode yaw offset */
-#define CAM_LOOK_PITCH    (OP_GADDR_g_Camera + 0xE0u)    /* look-mode pitch offset */
-#define TURN_SPEED        OP_GADDR_D_80075924            /* L2/R2 turn speed */
-#define LOOK_PRESET       OP_GADDR_D_8006CA0C            /* the look camera's preset */
-
-#define PAD_NO_MOVEMENT   (OP_GADDR_g_Pad + 0x1Cu)       /* Gamepad.m_NoMovementButtonPressed */
+#define PAD_HELD          (OP_GADDR_g_Pad + 0x8u)            /* Gamepad.m_Held */
+#define SPYRO_CTRL_FLAGS  (OP_GADDR_g_Spyro + 0x1F4u)        /* Spyro.m_ControlFlags */
 #define SPYRO_TRUE_SPEED  (OP_GADDR_g_Spyro + 0xC8u + 0x60u) /* m_Physics.m_TrueSpeed */
-#define CAM_TARGET_ELEV   (OP_GADDR_g_Camera + 0x64u)    /* m_LastSimulation.m_Coords.elevation */
+#define CTRL_SKIP_CAMERA_CENTER 0x1000u
+#define CAM_TARGET_ELEV   (OP_GADDR_g_Camera + 0x64u)        /* m_LastSimulation.m_Coords.elevation */
+#define CAM_OFF_CENTRE    (OP_GADDR_g_Camera + 0xC8u)        /* m_SpyroOffCenterFrames */
+#define CAM_PRESET_PTR    (OP_GADDR_g_Camera + 0xD8u)        /* m_SphericalPreset */
+#define CAM_LOOK_YAW      (OP_GADDR_g_Camera + 0xDCu)        /* look-mode yaw offset */
+#define CAM_LOOK_PITCH    (OP_GADDR_g_Camera + 0xE0u)        /* look-mode pitch offset */
+#define TURN_SPEED        OP_GADDR_D_80075924                /* L2/R2 turn speed */
+#define TURN_GAIN_TABLE   OP_GADDR_D_8006C754                /* turn acceleration, per camera */
+#define TURN_DAMP_TABLE   OP_GADDR_D_8006C79C                /* turn damping, per camera */
+#define LOOK_PRESET       OP_GADDR_D_8006CA0C                /* the look camera's preset */
+
+#define SHOULDER_SPEED 1024.0   /* the turn speed L2/R2 set */
+#define LOOK_FULL      64.0     /* what the game adds per frame at full left-stick tilt */
 
 /* Elevation is 4096 per turn; positive puts the camera above Spyro.
  * The target never leaves this band: from a little below level to
  * steeply overhead. */
 #define ELEV_MIN  (-0x80)
 #define ELEV_MAX  ( 0x380)
-#define ELEV_PER_FRAME 24.0   /* at full stick and speed 1.0: about 60 degrees a second */
-
-#define SHOULDER_SPEED 1024.0   /* the value L2/R2 set */
-#define LOOK_FULL      64.0     /* what the game adds per frame at full left-stick tilt */
+#define ELEV_TOP_SPEED 24.0     /* per frame once ramped up, at speed 1.0: about 60 degrees a second */
 
 static const openpete_mod_api_t* g_api;
 static openpete_mod_t*           g_self;
 
-/* Timeline state, in the guest scratch arena: the player's height
- * offset and the part of it already added to the current target. */
-typedef struct { int32_t offset; int32_t applied; } height_state;
+/* Timeline state, in the guest scratch arena. */
+#define ST_OFFSET   0u   /* the player's height offset */
+#define ST_APPLIED  4u   /* the part of it already in the live target */
+#define ST_VEL      8u   /* height velocity, in the turn velocity's units */
+#define ST_ENGAGED 12u   /* 1 while the stick has hold */
+#define ST_SIZE    16u
 static uint32_t g_state_va;
 
-static int32_t st_get(uint32_t field) { return op_read_s32(g_api, g_state_va + field); }
-static void st_set(uint32_t field, int32_t v) { op_write_s32(g_api, g_state_va + field, v); }
-#define ST_OFFSET  0u
-#define ST_APPLIED 4u
+static int32_t st_get(uint32_t f) { return op_read_s32(g_api, g_state_va + f); }
+static void st_set(uint32_t f, int32_t v) { op_write_s32(g_api, g_state_va + f, v); }
 
 /** @brief Map a stick axis byte to -1..1 with a rescaled dead zone. */
 static double axis(uint8_t raw, double dead) {
@@ -92,8 +94,9 @@ static double axis(uint8_t raw, double dead) {
     return v < 0 ? -a : a;
 }
 
-/** @brief Read the right stick for this tick; 0 when no pad drives slot 0. */
+/** @brief Read the right stick for this tick; 0 when it rests or no pad drives slot 0. */
 static int right_stick(double* sx, double* sy) {
+    *sx = *sy = 0.0;
     openpete_mod_pad_t pad = { .struct_size = sizeof pad };
     if (g_api->pad_read(g_self, 0, &pad) != 0 || !pad.present) return 0;
     const double dead = g_api->config_float(g_self, "camera.deadzone", 0.18);
@@ -102,6 +105,16 @@ static int right_stick(double* sx, double* sy) {
     if (g_api->config_bool(g_self, "camera.invert_x", 0)) *sx = -*sx;
     if (g_api->config_bool(g_self, "camera.invert_y", 0)) *sy = -*sy;
     return *sx != 0.0 || *sy != 0.0;
+}
+
+/** @brief Whether Spyro is standing still. */
+static int spyro_still(void) {
+    return op_read_s32(g_api, SPYRO_TRUE_SPEED) == 0;
+}
+
+/** @brief Whether the stick has hold this tick (see the file comment). */
+static int engaged(void) {
+    return g_state_va && st_get(ST_ENGAGED) != 0;
 }
 
 /** @brief Whether the ordinary follow camera is the one running (not the look camera, a fly-in or a cutscene). */
@@ -121,30 +134,59 @@ static int32_t clamp_offset(int32_t offset, int32_t base) {
     return offset;
 }
 
-/** @brief Move the height offset by the stick, or ease it home while Spyro runs; update the live target by the change. */
-static void update_height(CPUState* cpu) {
-    if (!g_state_va || !follow_camera(cpu)) return;
+/** @brief Update who has hold: take it only while Spyro stands still, keep it while deflected, drop it on release. */
+static void update_engaged(CPUState* cpu, int deflected) {
+    if (!g_state_va) return;
+    int on = st_get(ST_ENGAGED);
+    if (!deflected) on = 0;
+    else if (!on && spyro_still() && follow_camera(cpu)) on = 1;
+    st_set(ST_ENGAGED, on);
+}
+
+/** @brief Step the height velocity toward the stick's target with the game's turn acceleration and damping; return the offset change for this tick. */
+static double step_height(double sy, int32_t dt) {
+    const double gain = op_read_s16(g_api, TURN_GAIN_TABLE);
+    const double damp = op_read_s16(g_api, TURN_DAMP_TABLE);
+    if (gain <= 0.0 || damp <= 0.0) return 0.0;
+    const double terminal = gain * SHOULDER_SPEED / damp;   /* velocity at full stick, settled */
     const double pspeed = g_api->config_float(g_self, "camera.pitch_speed", 1.0);
+    double vel = st_get(ST_VEL);
+    double change = 0.0;
+    for (int32_t i = 0; i < dt; i++) {
+        /* The game's per-step turn ramp: v += (gain * target - damp * v) / 256. */
+        vel += (gain * (sy * SHOULDER_SPEED) - damp * vel) / 256.0;
+        change += vel / terminal * ELEV_TOP_SPEED * pspeed;
+    }
+    st_set(ST_VEL, (int32_t)lrint(vel));
+    return change;
+}
+
+/** @brief Move the height offset by the stick, or ease it home once the stick lets go while Spyro moves; update the live target by the change. */
+static void update_height(CPUState* cpu, double sy) {
+    if (!g_state_va) return;
+    if (!follow_camera(cpu)) { st_set(ST_VEL, 0); return; }
+    int32_t dt = op_read_s32(g_api, OP_GADDR_g_DeltaTime);
+    if (dt < 1) dt = 1;
+    if (dt > 4) dt = 4;
+
     int32_t offset = st_get(ST_OFFSET);
     const int32_t applied = st_get(ST_APPLIED);
     const int32_t base = op_read_s32(g_api, CAM_TARGET_ELEV) - applied;
 
-    double sx = 0.0, sy = 0.0;
-    right_stick(&sx, &sy);
-    if (sy != 0.0 && pspeed > 0.0) {
-        int32_t dt = op_read_s32(g_api, OP_GADDR_g_DeltaTime);
-        if (dt < 1) dt = 1;
-        if (dt > 4) dt = 4;
-        /* Stick up (negative) tilts the view up: the camera drops. */
-        offset += (int32_t)lrint(sy * ELEV_PER_FRAME * pspeed * dt);
-    } else if (offset != 0 &&
-               g_api->config_bool(g_self, "camera.recentre_height", 1) &&
-               op_read_s32(g_api, PAD_NO_MOVEMENT) == 0 &&
-               op_read_s32(g_api, SPYRO_TRUE_SPEED) != 0) {
-        /* Running: ease back to the game's own height. */
-        int32_t step = offset / 8;
-        if (step == 0) step = offset > 0 ? 1 : -1;
-        offset -= step;
+    /* Stick up (negative) tilts the view up: the camera drops. */
+    const double target = engaged() ? sy : 0.0;
+    if (g_api->config_float(g_self, "camera.pitch_speed", 1.0) > 0.0)
+        offset += (int32_t)lrint(step_height(target, dt));
+
+    if (!engaged() && !spyro_still() && offset != 0 &&
+        g_api->config_bool(g_self, "camera.recentre_height", 1)) {
+        /* Moving with the stick released: back to the game's own height. */
+        for (int32_t i = 0; i < dt && offset != 0; i++) {
+            int32_t step = offset / 6;
+            if (step == 0) step = offset > 0 ? 1 : -1;
+            offset -= step;
+        }
+        st_set(ST_VEL, 0);
     }
     offset = clamp_offset(offset, base);
     st_set(ST_OFFSET, offset);
@@ -171,7 +213,8 @@ static void on_shoulder_turn(CPUState* cpu) {
     g_api->base(cpu);
 
     double sx, sy;
-    if (!right_stick(&sx, &sy) || sx == 0.0) return;
+    right_stick(&sx, &sy);
+    if (sx == 0.0 || !engaged()) return;
     if (op_read_s32(g_api, TURN_SPEED) != 0) return;       /* a shoulder button won */
     const uint32_t held = op_read_u32(g_api, PAD_HELD);
     if (held & (PAD_L2 | PAD_R2 | PAD_TRIANGLE)) return;
@@ -185,11 +228,14 @@ static void on_shoulder_turn(CPUState* cpu) {
     op_write_s32(g_api, TURN_SPEED, (int32_t)lrint(-sx * SHOULDER_SPEED * speed));
 }
 
-/* Pre-hook on the follow-camera update (func_80035FB4), for the look. */
+/* Pre-hook on the camera-state update (func_80035FB4): hold, height and look. */
 static void on_camera_states(CPUState* cpu) {
-    update_height(cpu);
     double sx, sy;
-    if (right_stick(&sx, &sy) &&
+    const int deflected = right_stick(&sx, &sy);
+    update_engaged(cpu, deflected);
+    update_height(cpu, sy);
+
+    if (deflected &&
         (op_read_u32(g_api, PAD_HELD) & PAD_TRIANGLE) &&
         op_read_u32(g_api, CAM_PRESET_PTR) == LOOK_PRESET) {
         const double speed = g_api->config_float(g_self, "camera.look_speed", 1.0);
@@ -205,7 +251,7 @@ static void on_camera_states(CPUState* cpu) {
 }
 
 /**
- * @brief Mod entry: hook the L2/R2 turn, the preset target and the follow-camera update.
+ * @brief Mod entry: hook the L2/R2 turn, the preset target and the camera-state update.
  * @param api The engine table.
  * @param self This mod's handle.
  * @return 0 on success.
@@ -213,9 +259,9 @@ static void on_camera_states(CPUState* cpu) {
 int openpete_mod_entry(const openpete_mod_api_t* api, openpete_mod_t* self) {
     g_api = api; g_self = self;
     void* host = 0;
-    g_state_va = api->guest_alloc(self, sizeof(height_state), 8, 0, &host);
+    g_state_va = api->guest_alloc(self, ST_SIZE, 8, 0, &host);
     if (!g_state_va)
-        api->log(self, OP_MOD_LOG_WARN, "stick-camera: no scratch memory; up/down is off");
+        api->log(self, OP_MOD_LOG_WARN, "stick-camera: no scratch memory; the stick only looks with triangle");
     if (api->override_name(self, "func_80035F58", on_shoulder_turn) != 0) return -1;
     if (api->override_name(self, "ApplySphericalPreset", on_apply_preset) != 0) return -1;
     return api->override_name(self, "func_80035FB4", on_camera_states);

@@ -1,16 +1,14 @@
 # stick-camera - the right stick drives Spyro 1's own camera controls.
 #
-# Left/right on the stick acts as an analog L2/R2: it sets the same turn
-# speed the shoulder buttons do, scaled by how far the stick is pushed,
-# under the game's own conditions. With triangle held, the stick looks
-# around through the game's look camera, as the left stick does. Up/down
-# raises or lowers the height the follow camera aims for, through the
-# game's own smoothing, and eases back while Spyro runs. At rest
-# the stick changes nothing, so the camera behaves exactly as normal.
+# Left/right acts as an analog L2/R2; up/down moves the follow camera's
+# target height with the same ramp the game gives the turn; with triangle
+# held the stick looks around through the game's look camera. The stick
+# takes hold only while Spyro stands still and keeps it while deflected;
+# released while he moves, the camera resets the way it normally does.
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.3.0"
+version  = "0.4.0"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
@@ -34,15 +32,15 @@ min = 0.0
 max = 2.0
 label = "Up/down speed"
 group = "Camera"
-help = "How fast up/down on the stick tilts the follow camera; 0 turns it off"
+help = "Top speed of up/down on the stick, once ramped up like the left/right turn; 0 turns it off"
 
 [[config]]
 key = "camera.recentre_height"
 type = "bool"
 default = true
-label = "Reset height while running"
+label = "Reset height when moving"
 group = "Camera"
-help = "Ease the camera back to the game's own height while Spyro runs, as it swings back behind him"
+help = "Once the stick is released while Spyro moves, ease the camera back to the game's own height"
 
 [[config]]
 key = "camera.look_speed"
