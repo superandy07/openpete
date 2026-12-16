@@ -1,20 +1,28 @@
 # level-progress - what is left to find in the level you are playing.
 #
-# Draws the current level's gems, dragons and dragon eggs as
-# "found/total" lines in the game's gold HUD text, read each frame from
-# Spyro 1's own per-level counters and targets (the numbers the
-# inventory screen shows). A count turns green once the level's total is
-# reached. Lines for things a level does not have (eggs outside the
-# first three worlds, dragons where there are none) are left out.
+# On the pause screen, centred under the menu, shows the current level's
+# gems, dragons and dragon eggs as "found/total" lines in the game's gold
+# HUD text, read from Spyro 1's own per-level counters and targets (the
+# numbers the inventory screen shows). A count turns green once the
+# level's total is reached; lines for things a level does not have are
+# left out. "During play" also shows them while playing.
 [mod]
 id       = "level-progress"
 name     = "Level Progress"
-version  = "0.1.0"
+version  = "0.2.0"
 game     = "spyro-1"
 api      = 13          # player_pose
 state    = "rebuildable"  # nothing kept: every line is read from guest RAM each frame
 runahead = "pure"
 sim_mutative = false   # reads guest RAM only
+
+[[config]]
+key = "show.during_play"
+type = "bool"
+default = false
+label = "During play"
+group = "Display"
+help = "Also show the counts while playing, at the position below"
 
 [[config]]
 key = "layout.x"
@@ -23,7 +31,7 @@ default = 0.022
 min = 0.0
 max = 1.7
 label = "X"
-group = "Layout"
+group = "During play"
 help = "Left edge of the lines: x spans 0..aspect from the left edge"
 
 [[config]]
@@ -33,7 +41,7 @@ default = 0.10
 min = 0.0
 max = 1.0
 label = "Y"
-group = "Layout"
+group = "During play"
 help = "Top of the first line: y spans 0..1 from the top edge"
 
 [[config]]
@@ -43,7 +51,7 @@ default = 0.026
 min = 0.010
 max = 0.100
 label = "Text size"
-group = "Layout"
+group = "During play"
 help = "Glyph height"
 
 [[config]]
