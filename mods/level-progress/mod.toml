@@ -1,0 +1,55 @@
+# level-progress - what is left to find in the level you are playing.
+#
+# Draws the current level's gems, dragons and dragon eggs as
+# "found/total" lines in the game's gold HUD text, read each frame from
+# Spyro 1's own per-level counters and targets (the numbers the
+# inventory screen shows). A count turns green once the level's total is
+# reached. Lines for things a level does not have (eggs outside the
+# first three worlds, dragons where there are none) are left out.
+[mod]
+id       = "level-progress"
+name     = "Level Progress"
+version  = "0.1.0"
+game     = "spyro-1"
+api      = 13          # player_pose
+state    = "rebuildable"  # nothing kept: every line is read from guest RAM each frame
+runahead = "pure"
+sim_mutative = false   # reads guest RAM only
+
+[[config]]
+key = "layout.x"
+type = "float"
+default = 0.022
+min = 0.0
+max = 1.7
+label = "X"
+group = "Layout"
+help = "Left edge of the lines: x spans 0..aspect from the left edge"
+
+[[config]]
+key = "layout.y"
+type = "float"
+default = 0.10
+min = 0.0
+max = 1.0
+label = "Y"
+group = "Layout"
+help = "Top of the first line: y spans 0..1 from the top edge"
+
+[[config]]
+key = "layout.cap_height"
+type = "float"
+default = 0.026
+min = 0.010
+max = 0.100
+label = "Text size"
+group = "Layout"
+help = "Glyph height"
+
+[[config]]
+key = "show.complete"
+type = "bool"
+default = true
+label = "Show finished counts"
+group = "Display"
+help = "Keep a line on screen once its total is reached (in green); off hides it"
