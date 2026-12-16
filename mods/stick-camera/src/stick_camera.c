@@ -1,16 +1,26 @@
-/* stick-camera - orbit Spyro 1's follow camera with the right stick.
+/* stick-camera - drive Spyro 1's own camera controls with the right stick.
  *
- * A pre-hook on CameraUpdate. While the player has control in the
- * ordinary follow camera (player_pose's `placeable`), the right stick's
- * deflection swings g_Camera.m_Position and m_DestinationPosition around
- * the camera's focus point: horizontally about the vertical axis, and
- * vertically along the arc that keeps the distance. The game then runs
- * its own update from the moved camera, deriving its angles from where
- * the camera now is, so its smoothing, wall handling and the
- * camera-relative movement all follow the player's choice.
+ * The mod adds no camera behaviour of its own. It feeds the right stick
+ * into the two places the game already turns the camera from the pad:
  *
- * Every write is a function of the logged pad record and guest RAM, so
- * the mod replays, rewinds and runs ahead like the game itself.
+ *  - The L2/R2 turn. Each frame the game zeroes a turn-speed value
+ *    (D_80075924) and, unless Spyro is off-centre or his state skips
+ *    camera centring, sets it to a fixed speed while L2 or R2 is held.
+ *    A post-hook on that function sets the same value from the stick's
+ *    left/right deflection, so a light push turns slowly and a full push
+ *    turns at the shoulder buttons' speed (or faster, by setting). It
+ *    only does so when the game left the value at zero with no shoulder
+ *    button held, under the game's own conditions.
+ *
+ *  - The triangle look. While triangle is held the game's look camera
+ *    adds the left stick (or the d-pad) to its look angles each frame and
+ *    clamps them. A pre-hook on the camera update adds the right stick the
+ *    same way, before the game's clamp, so it can look around too.
+ *
+ * With the stick at rest nothing is written, and the camera behaves
+ * exactly as it does without the mod, including its auto-reset behind
+ * Spyro when he runs. Every write is a function of the logged pad record
+ * and guest RAM, so replay, rewind and runahead are unaffected.
  */
 
 #include <math.h>
@@ -21,22 +31,22 @@
 #error "stick-camera: written for Spyro 1's camera only"
 #endif
 
-/* g_Camera fields (Camera in openpete_game_structs.h). */
-#define CAM            OP_GADDR_g_Camera
-#define CAM_POS        (CAM + 0x28u)   /* Vector3D m_Position */
-#define CAM_DEST       (CAM + 0x34u)   /* Vector3D m_DestinationPosition */
-#define CAM_FOCUS_PTR  (CAM + 0xD0u)   /* Vector3D* m_Focus */
+#define PAD_L2       0x0001u
+#define PAD_R2       0x0002u
+#define PAD_TRIANGLE 0x0010u
 
-/* Full stick at speed 1.0 turns the camera this far per 30 Hz frame:
- * about half a turn a second, close to a modern third-person default. */
-#define YAW_PER_FRAME   0.105   /* radians */
-#define PITCH_PER_FRAME 0.060   /* radians */
+#define PAD_HELD          (OP_GADDR_g_Pad + 0x8u)        /* Gamepad.m_Held */
+#define SPYRO_CTRL_FLAGS  (OP_GADDR_g_Spyro + 0x1F4u)    /* Spyro.m_ControlFlags */
+#define CTRL_SKIP_CAMERA_CENTER 0x1000u
+#define CAM_OFF_CENTRE    (OP_GADDR_g_Camera + 0xC8u)    /* m_SpyroOffCenterFrames */
+#define CAM_PRESET_PTR    (OP_GADDR_g_Camera + 0xD8u)    /* m_SphericalPreset */
+#define CAM_LOOK_YAW      (OP_GADDR_g_Camera + 0xDCu)    /* look-mode yaw offset */
+#define CAM_LOOK_PITCH    (OP_GADDR_g_Camera + 0xE0u)    /* look-mode pitch offset */
+#define TURN_SPEED        OP_GADDR_D_80075924            /* L2/R2 turn speed */
+#define LOOK_PRESET       OP_GADDR_D_8006CA0C            /* the look camera's preset */
 
-/* The camera's height above Spyro, as an angle, stays inside these:
- * low enough to see the horizon, never under the floor or straight
- * down onto his head. */
-#define PITCH_MIN (-0.15)
-#define PITCH_MAX ( 1.10)
+#define SHOULDER_SPEED 1024.0   /* the value L2/R2 set */
+#define LOOK_FULL      64.0     /* what the game adds per frame at full left-stick tilt */
 
 static const openpete_mod_api_t* g_api;
 static openpete_mod_t*           g_self;
@@ -52,86 +62,63 @@ static double axis(uint8_t raw, double dead) {
     return v < 0 ? -a : a;
 }
 
-typedef struct { int32_t x, y, z; } vec3;
-
-static vec3 read_vec(uint32_t va) {
-    vec3 v = { op_read_s32(g_api, va), op_read_s32(g_api, va + 4u),
-               op_read_s32(g_api, va + 8u) };
-    return v;
-}
-
-static void write_vec(uint32_t va, vec3 v) {
-    op_write_s32(g_api, va, v.x);
-    op_write_s32(g_api, va + 4u, v.y);
-    op_write_s32(g_api, va + 8u, v.z);
-}
-
-/** @brief Swing point @p p around @p f by @p dyaw about the vertical (z) axis and by @p dpitch along its vertical arc. */
-static vec3 orbit(vec3 p, vec3 f, double dyaw, double dpitch) {
-    double dx = (double)p.x - f.x, dy = (double)p.y - f.y, dz = (double)p.z - f.z;
-    double h = sqrt(dx * dx + dy * dy);
-    double r = sqrt(h * h + dz * dz);
-    if (h < 1.0 || r < 1.0) return p;   /* on top of the focus: nothing to swing */
-
-    double yaw   = atan2(dy, dx) + dyaw;
-    double pitch = atan2(dz, h);
-    if (dpitch != 0.0) {
-        double np = pitch + dpitch;
-        /* Clamp only movement that heads further out of range, so a
-         * camera the game already placed outside the band is left alone. */
-        if (dpitch > 0 && np > PITCH_MAX) np = pitch > PITCH_MAX ? pitch : PITCH_MAX;
-        if (dpitch < 0 && np < PITCH_MIN) np = pitch < PITCH_MIN ? pitch : PITCH_MIN;
-        pitch = np;
-    }
-    double nh = r * cos(pitch);
-    vec3 out = { (int32_t)lrint(f.x + nh * cos(yaw)),
-                 (int32_t)lrint(f.y + nh * sin(yaw)),
-                 (int32_t)lrint(f.z + r * sin(pitch)) };
-    return out;
-}
-
-static void on_camera_update(CPUState* cpu) {
+/** @brief Read the right stick for this tick; 0 when no pad drives slot 0. */
+static int right_stick(double* sx, double* sy) {
     openpete_mod_pad_t pad = { .struct_size = sizeof pad };
-    openpete_mod_pose_t pose = { .struct_size = sizeof pose };
+    if (g_api->pad_read(g_self, 0, &pad) != 0 || !pad.present) return 0;
+    const double dead = g_api->config_float(g_self, "camera.deadzone", 0.18);
+    *sx = axis(pad.axes[2], dead);
+    *sy = axis(pad.axes[3], dead);
+    if (g_api->config_bool(g_self, "camera.invert_x", 0)) *sx = -*sx;
+    if (g_api->config_bool(g_self, "camera.invert_y", 0)) *sy = -*sy;
+    return *sx != 0.0 || *sy != 0.0;
+}
 
-    if (g_api->pad_read(g_self, 0, &pad) == 0 && pad.present &&
-        g_api->player_pose(g_self, cpu, &pose) == 0 && pose.placeable) {
-        const double dead = g_api->config_float(g_self, "camera.deadzone", 0.18);
-        double sx = axis(pad.axes[2], dead);
-        double sy = axis(pad.axes[3], dead);
-        if (g_api->config_bool(g_self, "camera.invert_x", 0)) sx = -sx;
-        if (g_api->config_bool(g_self, "camera.invert_y", 0)) sy = -sy;
+/* Post-hook on the L2/R2 turn (func_80035F58). */
+static void on_shoulder_turn(CPUState* cpu) {
+    g_api->base(cpu);
 
-        if (sx != 0.0 || sy != 0.0) {
-            const uint32_t focus_va = op_read_u32(g_api, CAM_FOCUS_PTR);
-            if (focus_va >= 0x80000000u && focus_va < 0x80200000u) {
-                int32_t dt = op_read_s32(g_api, OP_GADDR_g_DeltaTime);
-                if (dt < 1) dt = 1;
-                if (dt > 4) dt = 4;
-                const double speed = g_api->config_float(g_self, "camera.speed", 1.0);
-                const double pspeed = g_api->config_float(g_self, "camera.pitch_speed", 1.0);
-                /* Stick right swings the camera to Spyro's right side,
-                 * so the view turns right, as in a modern game. Stick up
-                 * (a low byte) raises the camera. */
-                const double dyaw = -sx * YAW_PER_FRAME * speed * dt;
-                const double dpitch = -sy * PITCH_PER_FRAME * pspeed * dt;
+    double sx, sy;
+    if (!right_stick(&sx, &sy) || sx == 0.0) return;
+    if (op_read_s32(g_api, TURN_SPEED) != 0) return;       /* a shoulder button won */
+    const uint32_t held = op_read_u32(g_api, PAD_HELD);
+    if (held & (PAD_L2 | PAD_R2 | PAD_TRIANGLE)) return;
+    /* The game's own reasons not to turn: Spyro off-centre on screen, or
+     * a state that skips camera centring. */
+    if (op_read_u32(g_api, SPYRO_CTRL_FLAGS) & CTRL_SKIP_CAMERA_CENTER) return;
+    if (op_read_s32(g_api, CAM_OFF_CENTRE) != 0) return;
 
-                const vec3 f = read_vec(focus_va);
-                write_vec(CAM_POS, orbit(read_vec(CAM_POS), f, dyaw, dpitch));
-                write_vec(CAM_DEST, orbit(read_vec(CAM_DEST), f, dyaw, dpitch));
-            }
-        }
+    const double speed = g_api->config_float(g_self, "camera.speed", 1.0);
+    /* R2 sets the negative speed; stick right acts as R2. */
+    op_write_s32(g_api, TURN_SPEED, (int32_t)lrint(-sx * SHOULDER_SPEED * speed));
+}
+
+/* Pre-hook on the follow-camera update (func_80035FB4), for the look. */
+static void on_camera_states(CPUState* cpu) {
+    double sx, sy;
+    if (right_stick(&sx, &sy) &&
+        (op_read_u32(g_api, PAD_HELD) & PAD_TRIANGLE) &&
+        op_read_u32(g_api, CAM_PRESET_PTR) == LOOK_PRESET) {
+        const double speed = g_api->config_float(g_self, "camera.look_speed", 1.0);
+        /* The game adds (x - centre) / 2 to the yaw and (centre - y) / 2
+         * to the pitch for the left stick; the right stick goes the same
+         * way, then through the game's clamp. */
+        op_write_s32(g_api, CAM_LOOK_YAW, op_read_s32(g_api, CAM_LOOK_YAW) +
+                     (int32_t)lrint(sx * LOOK_FULL * speed));
+        op_write_s32(g_api, CAM_LOOK_PITCH, op_read_s32(g_api, CAM_LOOK_PITCH) +
+                     (int32_t)lrint(-sy * LOOK_FULL * speed));
     }
     g_api->base(cpu);
 }
 
 /**
- * @brief Mod entry: hook CameraUpdate.
+ * @brief Mod entry: hook the L2/R2 turn and the follow-camera update.
  * @param api The engine table.
  * @param self This mod's handle.
  * @return 0 on success.
  */
 int openpete_mod_entry(const openpete_mod_api_t* api, openpete_mod_t* self) {
     g_api = api; g_self = self;
-    return api->override_name(self, "CameraUpdate", on_camera_update);
+    if (api->override_name(self, "func_80035F58", on_shoulder_turn) != 0) return -1;
+    return api->override_name(self, "func_80035FB4", on_camera_states);
 }
