@@ -5126,6 +5126,12 @@ static const char* const mod_cc_flags[] = {
     "-shared",
 #ifndef _WIN32
     "-fPIC", "-D_GNU_SOURCE",
+#ifdef __APPLE__
+    /* Mach-O's linker refuses a dylib with undefined symbols; the mod's
+     * references to the host (the SDK's runtime calls) resolve at dlopen
+     * against the executable's exports, as an ELF .so's do on Linux. */
+    "-Wl,-undefined,dynamic_lookup",
+#endif
 #else
     "-Wl,--export-all-symbols",
 #endif
