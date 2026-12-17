@@ -28,6 +28,10 @@
  * height eases back to the game's own. Released while he stands still,
  * the camera stays where it was put. At rest the stick writes nothing.
  *
+ * While Spyro moves without that hold, left/right still turns the camera
+ * exactly as L2/R2 would ("Turn while moving"); up/down does nothing, so
+ * the height stays the game's own.
+ *
  * All state lives in the guest scratch arena, and every write is a
  * function of the logged pad record and guest RAM, so savestates,
  * replay, rewind and runahead carry the mod like the game itself.
@@ -385,7 +389,12 @@ static void on_shoulder_turn(CPUState* cpu) {
 
     double sx, sy;
     right_stick(&sx, &sy);
-    if (sx == 0.0 || !engaged()) return;
+    if (sx == 0.0) return;
+    /* The stick's hold, or a turn-only swing while Spyro moves. */
+    const int moving_turn = !engaged() && !spyro_still() &&
+                            g_api->config_bool(g_self, "camera.turn_while_moving", 1) &&
+                            follow_camera(cpu);
+    if (!engaged() && !moving_turn) return;
     if (op_read_s32(g_api, TURN_SPEED) != 0) return;       /* a shoulder button won */
     const uint32_t held = op_read_u32(g_api, PAD_HELD);
     if (held & (PAD_L2 | PAD_R2 | PAD_TRIANGLE)) return;

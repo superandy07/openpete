@@ -5,10 +5,12 @@
 # held the stick looks around through the game's look camera. The stick
 # takes hold only while Spyro stands still and keeps it while deflected;
 # released while he moves, the camera resets the way it normally does.
+# While he moves without that hold, left/right still swings the camera
+# like L2/R2 (no height change).
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.5.1"
+version  = "0.6.0"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
@@ -41,6 +43,14 @@ default = true
 label = "Reset height when moving"
 group = "Camera"
 help = "Once the stick is released while Spyro moves, the camera goes back to the game's own height (the game's camera eases there)"
+
+[[config]]
+key = "camera.turn_while_moving"
+type = "bool"
+default = true
+label = "Turn while moving"
+group = "Camera"
+help = "While Spyro walks or runs, left/right on the stick swings the camera like L2/R2; up/down does nothing"
 
 [[config]]
 key = "camera.look_speed"
