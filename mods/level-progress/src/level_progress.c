@@ -9,8 +9,9 @@
  * The lines appear on the pause screen, centred under the pause menu. A
  * post-hook on GamestateDraw, which runs every frame including paused
  * ones, reads the counters while the game is paused (g_Gamestate 2) and
- * keeps a host copy; a present hook draws the copy, centred with the
- * present's aspect. The "During play" setting also shows them while
+ * draws them there, centred on the screen: a draw from tick context shows
+ * for every present of that tick. The screen's aspect comes from the last
+ * present (4:3 until the first one). The "During play" setting also shows them while
  * playing, at the layout position, read from CameraUpdate.
  */
 
@@ -41,10 +42,8 @@ typedef struct {
     int eggs, eggs_total; /* eggs_total 0 where the level has none */
 } progress_t;
 
-static volatile int g_pause_tick;    /* frame counter at the last paused sample */
-static volatile int g_frame;         /* GamestateDraw calls */
-static progress_t   g_pause;         /* the counts at the last paused frame */
-static int          g_show_done = 1;
+static volatile float g_aspect = 4.0f / 3.0f;   /* the last present's width / height */
+static int g_logged;                              /* the first paused draw was logged */
 
 /** @brief Read the counters for the live level into @p p. */
 static void sample(progress_t* p) {
@@ -95,13 +94,16 @@ static void draw(const progress_t* p, float x, float y, float cap, int centre, i
 /* Post-hook on GamestateDraw: every frame, paused or not. */
 static void on_gamestate_draw(CPUState* cpu) {
     g_api->base(cpu);
-    g_frame = g_frame + 1;
     if (op_read_s32(g_api, OP_GADDR_g_Gamestate) != GS_PAUSE_MENU) return;
     progress_t p;
     sample(&p);
-    g_show_done = g_api->config_bool(g_self, "show.complete", 1);
-    g_pause = p;
-    g_pause_tick = g_frame;
+    if (!p.valid) return;
+    if (!g_logged) {
+        g_logged = 1;
+        g_api->log(g_self, OP_MOD_LOG_INFO, "paused: gems %d/%d, dragons %d/%d, eggs %d/%d", p.gems, p.gems_total,
+                   p.dragons, p.dragons_total, p.eggs, p.eggs_total);
+    }
+    draw(&p, g_aspect * 0.5f, 0.785f, 0.034f, 1, g_api->config_bool(g_self, "show.complete", 1));
 }
 
 /* Post-hook on CameraUpdate: during play, only when "During play" is on. */
@@ -119,12 +121,9 @@ static void on_camera_update(CPUState* cpu) {
          g_api->config_bool(g_self, "show.complete", 1));
 }
 
-/* Present hook: the pause-screen lines, centred under the menu. */
+/* Present hook: only notes the screen's aspect for centring. */
 static void on_present(const openpete_present_ctx_t* ctx) {
-    /* Only while the last frame drawn was a paused one. */
-    if (g_pause_tick != g_frame || !g_pause.valid) return;
-    const progress_t p = g_pause;
-    draw(&p, ctx->aspect * 0.5f, 0.785f, 0.034f, 1, g_show_done);
+    if (ctx->aspect > 0.1f) g_aspect = ctx->aspect;
 }
 
 /**

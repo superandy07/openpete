@@ -9,7 +9,7 @@
 [mod]
 id       = "level-progress"
 name     = "Level Progress"
-version  = "0.2.0"
+version  = "0.3.0"
 game     = "spyro-1"
 api      = 13          # player_pose
 state    = "rebuildable"  # nothing kept: every line is read from guest RAM each frame
