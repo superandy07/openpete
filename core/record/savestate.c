@@ -1406,8 +1406,13 @@ int openpete_state_load_file(const char* path, CPUState* cpu,
     openpete_psx_bios_reseed_ram(openpete_psx_get_ram());
     memcpy(openpete_psx_get_scratch(), scratch_buf, OPENPETE_PSX_SCRATCH_SIZE);
     (void)PsyX_VRAM_Restore(vram_buf, hdr.vram_bytes);
-    (void)PsyX_SPUAL_RestoreMem(spumem_buf, hdr.spu_mem_bytes);
-    (void)PsyX_SPUAL_RestoreState(spu_buf, hdr.spu_state_bytes);
+    const int spu_mem_rc = PsyX_SPUAL_RestoreMem(spumem_buf, hdr.spu_mem_bytes);
+    const int spu_rc = PsyX_SPUAL_RestoreState(spu_buf, hdr.spu_state_bytes);
+    if (spu_mem_rc != 0 || spu_rc != 0)
+        OPL_WARN_F("savestate", "%s: the SPU %s%s%s was not restored (%u state bytes); the "
+                   "sound keeps the running game's settings", path,
+                   spu_mem_rc != 0 ? "RAM" : "", spu_mem_rc != 0 && spu_rc != 0 ? " and " : "",
+                   spu_rc != 0 ? "state" : "", (unsigned)hdr.spu_state_bytes);
     state_cd_apply(&cd);
     uint8_t live_flag[2];
     openpete_psx_bios_card_flags_get(live_flag);

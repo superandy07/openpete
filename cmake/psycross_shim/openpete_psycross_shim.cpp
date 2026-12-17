@@ -773,10 +773,22 @@ int PsyX_SPUAL_RestoreStateEx(const void* src, unsigned int size, int quiet_al)
 		return 0;
 	}
 	s_spec.skip_quiet = 0;
-	if (!src || spu_state_restore(src, size) != 0) return -1;
+	if (!src || spu_state_restore(src, size) != 0) {
+		if (xa_log_enabled())
+			fprintf(stderr, "[xa] state restore refused (%u bytes, quiet %d)\n", size, quiet_al);
+		return -1;
+	}
 	/* Frames already queued belong to the old position; the pump refills
 	 * from the restored one. */
 	PsyX_SPUAL_ResetXa();
+	if (xa_log_enabled() && !quiet_al) {
+		SpuCommonAttr a;
+		memset(&a, 0, sizeof(a));
+		PsyX_SPUSoftware_GetCommonAttr(&a);
+		fprintf(stderr, "[xa] state restored: stream %s at lba %d, cdvol %d/%d, cdmix %d, mvol %d/%d\n",
+		        s_xa.active ? "on" : "off", s_xa.cur, a.cd.volume.left, a.cd.volume.right,
+		        (int)a.cd.mix, a.mvol.left, a.mvol.right);
+	}
 	return 0;
 }
 
