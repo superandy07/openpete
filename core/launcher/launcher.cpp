@@ -47,9 +47,9 @@
 #include "openpete_thread_roles.h"
 #include "launcher_pace.h"
 #include "launcher_picker.h"
+#include "launcher_mods.h"
 #include "launcher_shapes.h"
 #include "launcher_chips.h"
-#include "openpete_mods.h"   /* openpete_mods_open_folder: the Mods chip */
 #include "launcher_progress.h"
 #include "launcher_sky.h"
 #include "launcher_quit.h"
@@ -474,6 +474,8 @@ void draw_view(void* ud) {
     else if (v.screen == Screen::Pending) draw_pending(f);
     else if (launcher_picker_shown()) {
         v.picked = launcher_picker_draw(f.scale, f.ox, f.oy);
+    } else if (launcher_mods_shown()) {
+        launcher_mods_draw(f.scale, f.ox, f.oy);
     } else {
         if (!s.panel_only) {
             v.mods_pressed = launcher_mods_chip_draw(f.scale, v.mods_focus);
@@ -1611,12 +1613,12 @@ int page_command(Ask a, launcher_focus& focus, launcher_quit_ask& ask, const cha
     }
 }
 
-/** @brief Open the mods folder for a press of the Mods chip (openpete_mods_open_folder over the launcher's options).
+/** @brief Open the mod switches panel for a press of the Mods chip (launcher_mods_open over the launcher's options).
  *
  * @param how What pressed it, for the log. */
 void mods_chip_press(const char* how) {
     OPL_INFO_F("launcher", "command: Mods chip pressed (%s)", how);
-    (void)openpete_mods_open_folder(s.opts);
+    launcher_mods_open(s.opts);
 }
 
 /** @brief Report whether the update chip shows on the game page.
@@ -1624,7 +1626,7 @@ void mods_chip_press(const char* how) {
  * @return true unless it is hidden. */
 bool update_chip_shown() { return launcher_update_view().state != OP_UPDATE_HIDDEN; }
 
-/** @brief Act on one command while the Mods chip holds the focus: Enter and South open the mods folder, down returns to the boxes, right moves to the update chip (to the boxes while it is hidden), Escape, the window closing, East, a drop and Space act as on the boxes, up and left do nothing.
+/** @brief Act on one command while the Mods chip holds the focus: Enter and South open the mod switches, down returns to the boxes, right moves to the update chip (to the boxes while it is hidden), Escape, the window closing, East, a drop and Space act as on the boxes, up and left do nothing.
  *
  * @param a The command.
  * @param focus The page's focus.
@@ -1685,6 +1687,28 @@ int picker_taken(launcher_picker_result r) {
     if (r != LAUNCHER_PICKER_CHOSEN) return kPageStays;
     snprintf(s.drop_path, sizeof s.drop_path, "%s", launcher_picker_chosen());
     return LAUNCHER_SEL_DROPPED;
+}
+
+/** @brief Act on one command while the mod switches panel is open: up and down move its selection, Enter and South switch the selected mod (or open the folder from its last row), left switches it off and right on, East and Escape close the panel, a dropped disc closes it and is taken, the window closing quits.
+ *
+ * @param a The command.
+ * @return LAUNCHER_SEL_DROPPED, LAUNCHER_SEL_QUIT, or kPageStays. */
+int mods_panel_command(Ask a) {
+    switch (a) {
+        case Ask::Quit:
+            OPL_INFO_F("launcher", "command: quit (the window closed)");
+            return LAUNCHER_SEL_QUIT;
+        case Ask::Dropped:
+            launcher_mods_command(LAUNCHER_MODS_CLOSE);
+            return LAUNCHER_SEL_DROPPED;
+        case Ask::Up: launcher_mods_command(LAUNCHER_MODS_UP); return kPageStays;
+        case Ask::Down: launcher_mods_command(LAUNCHER_MODS_DOWN); return kPageStays;
+        case Ask::Pick: launcher_mods_command(LAUNCHER_MODS_ACTIVATE); return kPageStays;
+        case Ask::Left: launcher_mods_command(LAUNCHER_MODS_OFF); return kPageStays;
+        case Ask::Right: launcher_mods_command(LAUNCHER_MODS_ON); return kPageStays;
+        case Ask::Back: case Ask::Escape: launcher_mods_command(LAUNCHER_MODS_CLOSE); return kPageStays;
+        default: return kPageStays;
+    }
 }
 
 /** @brief Act on one command while the drawn picker is open: up and down move its selection, Enter and South open the folder or choose the image, East and left go up (closing from the root list), Escape closes it, a dropped file closes it and is taken, the window closing quits.
@@ -1755,6 +1779,7 @@ int page_frame_result(const View& v, int scripted, const char* const* games) {
  * @return As page_command. */
 int focused_command(Ask a, launcher_focus& focus, launcher_quit_ask& ask, const char* const* games, int count) {
     if (launcher_picker_shown()) return picker_command(a);
+    if (launcher_mods_shown()) return mods_panel_command(a);
     switch (focus.on) {
         case launcher_focus_on::mods_chip: return mods_chip_command(a, focus, ask, games, count);
         case launcher_focus_on::update_chip: return update_chip_command(a, focus, ask, games, count);
@@ -1834,6 +1859,7 @@ int page_loop(const char* const* games, int count, int scripted) {
 const char* wait_for_disc() {
     const int r = page_loop(nullptr, 0, -1);
     (void)launcher_picker_command(LAUNCHER_PICKER_CLOSE);
+    launcher_mods_command(LAUNCHER_MODS_CLOSE);
     launcher_page_closed();
     return r == LAUNCHER_SEL_DROPPED ? s.drop_path : nullptr;
 }
@@ -2086,6 +2112,7 @@ int launcher_select(const char* const* labels, const char* const* games, int cou
     log_boxless_entries(labels, games, count);
     const int r = page_loop(games, count, scripted_pick(games, count));
     (void)launcher_picker_command(LAUNCHER_PICKER_CLOSE);
+    launcher_mods_command(LAUNCHER_MODS_CLOSE);
     launcher_page_closed();
     return r;
 }

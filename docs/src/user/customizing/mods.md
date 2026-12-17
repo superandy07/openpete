@@ -33,7 +33,8 @@ Copy the mod's folder, or its `.zip`, into the `mods` folder:
 `--mods-dir PATH`<!-- id: flag:--mods-dir --> (config key `mods_dir`,
 variable `OPENPETE_MODS_DIR`) names another folder. `--config-report`
 prints the folder in use. The **Mods** chip on the launcher's
-[game page](../getting-started/first-run.md#the-game-page) opens the folder in use,
+[game page](../getting-started/first-run.md#the-game-page) lists the installed
+mods with a switch for each, and its last row opens the folder in use,
 creating it when it does not exist.
 
 A `.zip` is unpacked into `mods/.unpacked/<id>/` on the next start, where
@@ -43,6 +44,14 @@ version keeps the mod's `data/` folder and the settings changed in the
 Mods tab.
 
 ## Choosing which mods load
+
+The launcher's **Mods** chip switches mods on and off: Enter, A or Cross
+switches the selected mod, left and right switch it off and on, and Esc,
+B or Circle closes the list. A switch rewrites `enabled.txt`: a mod
+switched off keeps its line as a comment (`# id`), and one switched back on
+loses the `#`. Without an `enabled.txt`, the first switch writes one
+listing every installed mod. The change applies the next time a game
+starts; `--mods` overrides it.
 
 `mods/enabled.txt` lists mod IDs, one per line; `#` starts a comment. The
 listed mods load in that order, and a later mod wins where two replace the

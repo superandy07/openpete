@@ -38,13 +38,13 @@ constexpr float kSpinGap = 6.0f;
  *        the compile's progress as its own bar. */
 void launcher_corner_chips_draw(float scale, bool shader_step);
 
-/** @brief Draw the Mods chip at the window's top-left corner, the corner chips' metrics mirrored to the top edge; a button that opens the mods folder.
+/** @brief Draw the Mods chip at the window's top-left corner, the corner chips' metrics mirrored to the top edge; a button that opens the mod switches (launcher_mods_open).
  *
  * One line of the body font at kCornerPx on a chip padded by kCornerPadX x
  * kCornerPadY, kCornerMargin from the top and left edges, recorded in the
  * element manifest as page.mods (its box page.mods.panel). The keyboard and
  * pad focus draws the text in the title's orange; the pointer over it is the
- * hand cursor. The caller acts on a press (openpete_mods_open_folder).
+ * hand cursor. The caller acts on a press (launcher_mods_open).
  * @param scale Window pixels per layout pixel.
  * @param focused true while the keyboard or pad focus is on the chip.
  * @return true when a left click pressed it this present. */
