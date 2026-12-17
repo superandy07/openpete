@@ -302,12 +302,14 @@ static int follow_camera(CPUState* cpu) {
     return op_read_u32(g_api, CAM_PRESET_PTR) != LOOK_PRESET;
 }
 
-/** @brief Clamp @p offset so the target elevation stays inside the band, given the target's own elevation @p base. */
+/** @brief Clamp @p offset so the player's change cannot carry the target elevation past the band, given the target's own elevation @p base.
+ *
+ * Only the player's own change is limited: an offset never moves the target
+ * the other way, so a game target outside the band (a high or low preset)
+ * stays as the game set it with no stick height. */
 static int32_t clamp_offset(int32_t offset, int32_t base) {
-    if (base + offset > ELEV_MAX) offset = ELEV_MAX - base;
-    if (base + offset < ELEV_MIN) offset = ELEV_MIN - base;
-    /* A game target already outside the band is left as the game set it. */
-    if ((base > ELEV_MAX && offset > 0) || (base < ELEV_MIN && offset < 0)) offset = 0;
+    if (offset > 0 && base + offset > ELEV_MAX) offset = ELEV_MAX - base > 0 ? ELEV_MAX - base : 0;
+    if (offset < 0 && base + offset < ELEV_MIN) offset = ELEV_MIN - base < 0 ? ELEV_MIN - base : 0;
     return offset;
 }
 
