@@ -87,8 +87,19 @@ typedef struct {
  * game's tick parks at each of its frame-wait sites every tick, so a site
  * absent this long belongs to a mode the run has left (a pause menu, a
  * transition): loading at another site corrupts the timeline, so the load
- * is refused instead. 1800 final yields is at least 30 s of play. */
-#define STATE_LOAD_SITE_WAIT 1800u
+ * is refused instead. 9000 final yields is at least 2.5 min of play and
+ * about 5 min in a game that yields 30 times a second: long enough for a
+ * slot load pressed at the title screen to go through once the player has
+ * loaded their card and is back in a level. */
+#define STATE_LOAD_SITE_WAIT 9000u
+
+/* While a slot load waits for its site, its "LOAD WAITING" toast is
+ * repainted every this many final yields so it stays up for the wait. */
+#define STATE_LOAD_WAIT_TOAST_EVERY 45u
+
+/* The OSD coalescing key every slot toast shares: a save, a load and a slot
+ * switch in quick succession repaint one toast instead of stacking three. */
+#define STATE_SLOT_OSD_KEY "state.slot"
 
 unsigned long long s_site_deferred[SITE_DEF_N];
 unsigned long long s_site_refused = 0;    /* queued loads refused at STATE_LOAD_SITE_WAIT */
@@ -212,7 +223,16 @@ static int state_op_run(const state_op_t* op) OP_REQUIRES(sim) {
  * @return 1 when the request stays queued, 0 when it was refused. */
 static int state_op_site_wait(state_op_t* op) {
     s_site_wait_yields++;
-    if (op->site_waits++ == 0u) s_site_deferred[SITE_DEF_LOAD]++;
+    if (op->site_waits == 0u) {
+        s_site_deferred[SITE_DEF_LOAD]++;
+        if (op->kind == STATE_OP_LOAD_SLOT)
+            OPL_INFO_F("savestate", "slot %u load waiting for the game to reach the point it "
+                       "was saved at (up to %u final yields)", op->slot, STATE_LOAD_SITE_WAIT);
+    }
+    /* A slot load the player pressed: say it is coming, not lost. */
+    if (op->kind == STATE_OP_LOAD_SLOT && op->site_waits % STATE_LOAD_WAIT_TOAST_EVERY == 0u)
+        openpete_osd_notify("host", STATE_SLOT_OSD_KEY, 0, "LOAD WAITING: SLOT %u", op->slot);
+    op->site_waits++;
     if (op->site_waits < STATE_LOAD_SITE_WAIT) return 1;
     s_site_refused++;
     OPL_ERROR_F("savestate", "load of %s refused: the fiber did not park at the state's "
@@ -222,9 +242,6 @@ static int state_op_site_wait(state_op_t* op) {
     return 0;
 }
 
-/* The OSD coalescing key every slot toast shares: a save, a load and a slot
- * switch in quick succession repaint one toast instead of stacking three. */
-#define STATE_SLOT_OSD_KEY "state.slot"
 
 /** @brief Post the OSD toast for a finished slot save or slot load.
  *
