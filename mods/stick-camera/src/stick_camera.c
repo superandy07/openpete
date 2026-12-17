@@ -326,9 +326,24 @@ static double step_height(double sy, int32_t dt) {
     return change;
 }
 
-/** @brief Move the height offset by the stick, or ease it home once the stick lets go while Spyro moves; update the live target by the change. */
+/** @brief Move the height offset by the stick, or drop it once the stick lets go while Spyro moves; update the live target by the change. */
 static void update_height(CPUState* cpu, double sy) {
     if (!g_state_va) return;
+    if (!engaged() && !spyro_still() &&
+        g_api->config_bool(g_self, "camera.recentre_height", 1)) {
+        /* Moving with the stick released: the player's height is gone for
+         * good, as the game resets its own camera when Spyro moves. Take it
+         * off the live target if it is still there (the game's camera eases
+         * to the new target itself), and forget it, so a later preset or
+         * stick touch cannot bring it back. */
+        const int32_t applied = st_get(ST_APPLIED);
+        if (applied != 0 && follow_camera(cpu))
+            op_write_s32(g_api, CAM_TARGET_ELEV, op_read_s32(g_api, CAM_TARGET_ELEV) - applied);
+        st_set(ST_OFFSET, 0);
+        st_set(ST_APPLIED, 0);
+        st_set(ST_VEL, 0);
+        return;
+    }
     if (!follow_camera(cpu)) { st_set(ST_VEL, 0); return; }
     int32_t dt = op_read_s32(g_api, OP_GADDR_g_DeltaTime);
     if (dt < 1) dt = 1;
@@ -343,16 +358,6 @@ static void update_height(CPUState* cpu, double sy) {
     if (g_api->config_float(g_self, "camera.pitch_speed", 1.0) > 0.0)
         offset += (int32_t)lrint(step_height(target, dt));
 
-    if (!engaged() && !spyro_still() && offset != 0 &&
-        g_api->config_bool(g_self, "camera.recentre_height", 1)) {
-        /* Moving with the stick released: back to the game's own height. */
-        for (int32_t i = 0; i < dt && offset != 0; i++) {
-            int32_t step = offset / 6;
-            if (step == 0) step = offset > 0 ? 1 : -1;
-            offset -= step;
-        }
-        st_set(ST_VEL, 0);
-    }
     offset = clamp_offset(offset, base);
     st_set(ST_OFFSET, offset);
     if (offset != applied) {

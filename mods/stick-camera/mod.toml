@@ -8,7 +8,7 @@
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.5.0"
+version  = "0.5.1"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
@@ -40,7 +40,7 @@ type = "bool"
 default = true
 label = "Reset height when moving"
 group = "Camera"
-help = "Once the stick is released while Spyro moves, ease the camera back to the game's own height"
+help = "Once the stick is released while Spyro moves, the camera goes back to the game's own height (the game's camera eases there)"
 
 [[config]]
 key = "camera.look_speed"
