@@ -288,8 +288,16 @@ static int engaged(void) {
 
 /** @brief Whether the ordinary follow camera is the one running (not the look camera, a fly-in or a cutscene). */
 static int follow_camera(CPUState* cpu) {
+    /* Not pose.placeable: Spyro 1's also asks for camera state 0, which
+     * holds only while Spyro stands still (walking runs states 1, 3 and 5),
+     * and the game's own L2/R2 turn does not care. A live level, gameplay
+     * under the pad, and no fly-in or scripted camera (state bit 31) is
+     * what the shoulder turn needs. */
     openpete_mod_pose_t pose = { .struct_size = sizeof pose };
-    if (g_api->player_pose(g_self, cpu, &pose) != 0 || !pose.placeable) return 0;
+    if (g_api->player_pose(g_self, cpu, &pose) != 0) return 0;
+    if (op_read_u32(g_api, OP_GADDR_g_Gamestate) != 0u) return 0;
+    if (op_read_u32(g_api, OP_GADDR_g_DemoMode) != 0u) return 0;
+    if (op_read_u32(g_api, CAM_STATE) & 0x80000000u) return 0;
     if (op_read_u32(g_api, PAD_HELD) & PAD_TRIANGLE) return 0;
     return op_read_u32(g_api, CAM_PRESET_PTR) != LOOK_PRESET;
 }

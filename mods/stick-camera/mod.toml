@@ -10,7 +10,7 @@
 [mod]
 id       = "stick-camera"
 name     = "Right-Stick Camera"
-version  = "0.6.0"
+version  = "0.6.1"
 game     = "spyro-1"
 api      = 12          # pad_read
 state    = "none"      # no host state: each tick is a function of the pad and guest RAM
